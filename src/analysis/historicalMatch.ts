@@ -45,6 +45,9 @@ export interface HistoricalAnalysis {
   /** Short plain-English overview. */
   summary: string;
   caveats: string[];
+  /** Treaties cited in the analysis, each checked before display (see treatyCheck.ts). */
+  treaties?: import('./treatyCheck').CheckedCitation[];
+  citationReview?: import('./treatyCheck').CitationReview;
 }
 
 const W_GOV: Partial<Record<FeatureName, number>> = {

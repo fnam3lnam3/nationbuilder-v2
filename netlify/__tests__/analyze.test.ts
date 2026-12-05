@@ -104,3 +104,45 @@ describe('POST /api/analyze handler', () => {
     expect((await h(post('x'.repeat(40_000)))).status).toBe(413);
   });
 });
+
+describe('treaty red-team in the API', () => {
+  const post = (body: unknown) => new Request('http://x/api/analyze', { method: 'POST', body: JSON.stringify(body) });
+
+  it('verifies structured citations and drops invented ones before responding', async () => {
+    const out = {
+      ...goodOutput,
+      summary: 'On Mars it would sit under the Outer Space Treaty. The Ares Charter Treaty of 2040 would govern it.',
+      treatiesCited: [
+        { name: 'Outer Space Treaty', year: 1967, article: 'Article II', relevance: 'No national appropriation.' },
+        { name: 'Ares Charter Treaty', year: 2040, article: '', relevance: 'Invented.' },
+      ],
+    };
+    const { client } = fakeClient(ok(out));
+    const reviewer = vi.fn(async (items: any[]) => items.map((_: any, index: number) => ({ index, verdict: 'fabricated' as const })));
+    const res = await makeHandler(() => client, () => reviewer)(post({ assessment: design }));
+    const data = await res.json();
+    expect(data.treaties.map((t: any) => t.name)).toEqual(['Outer Space Treaty']);
+    expect(data.citationReview.dropped.map((d: any) => d.name)).toContain('Ares Charter Treaty');
+    expect(data.summary).not.toContain('Ares');
+    expect(reviewer).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Claude reviewer', () => {
+  it('asks Sonnet with a strict schema and keeps only in-range verdicts', async () => {
+    const { makeClaudeReviewer } = await import('../lib/treatyRedTeam');
+    const { client, create } = fakeClient({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({ verdicts: [{ index: 0, verdict: 'verified', correctName: 'Treaty of Utrecht', correctYear: 1713, note: '' }, { index: 9, verdict: 'verified', correctName: '', correctYear: 0, note: '' }] }) }],
+    });
+    const v = await makeClaudeReviewer(client)([{ name: 'Treaty of Utrecht', year: 1713 }]);
+    expect(v).toHaveLength(1);
+    expect(create.mock.calls[0][0].model).toBe('claude-sonnet-5-5');
+    expect(create.mock.calls[0][0].output_config.format.schema.properties.verdicts).toBeDefined();
+  });
+  it('returns no confirmations on refusal', async () => {
+    const { makeClaudeReviewer } = await import('../lib/treatyRedTeam');
+    const { client } = fakeClient({ stop_reason: 'refusal', content: [] });
+    expect(await makeClaudeReviewer(client)([{ name: 'X Treaty' }])).toEqual([]);
+  });
+});

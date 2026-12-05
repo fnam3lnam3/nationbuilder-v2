@@ -6,6 +6,7 @@ import { matchHistorical, offworldVariant, HistoricalAnalysis, HistoricalMatch }
 import { analyseStability } from '../../src/model/stability';
 import { normalizeAssessment } from '../../src/utils/normalizeAssessment';
 import { withResolvedChoices } from '../../src/utils/resolveChoices';
+import type { Citation } from '../../src/analysis/treatyCheck';
 
 /**
  * Server-side historical analysis with Claude.
@@ -86,12 +87,27 @@ const matchSetJson = {
 export const OUTPUT_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['asDesigned', 'offworld', 'summary', 'caveats'],
+  required: ['asDesigned', 'offworld', 'summary', 'caveats', 'treatiesCited'],
   properties: {
     asDesigned: matchSetJson,
     offworld: matchSetJson,
     summary: { type: 'string' },
     caveats: { type: 'array', items: { type: 'string' } },
+    treatiesCited: {
+      type: 'array',
+      description: 'Every treaty or international agreement mentioned anywhere above. Empty if none.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'year', 'article', 'relevance'],
+        properties: {
+          name: { type: 'string', description: 'Official or common name.' },
+          year: { type: 'integer', description: 'Year signed. 0 if unsure.' },
+          article: { type: 'string', description: 'Article cited, e.g. "Article II". Empty if none.' },
+          relevance: { type: 'string', description: 'What it supports, in one sentence.' },
+        },
+      },
+    },
   },
 };
 
@@ -114,6 +130,9 @@ export const OutputZ = z.object({
   offworld: MatchSetZ,
   summary: z.string().min(1),
   caveats: z.array(z.string()),
+  treatiesCited: z
+    .array(z.object({ name: z.string(), year: z.number(), article: z.string(), relevance: z.string() }))
+    .default([]),
 });
 
 // ---------- prompt ----------
@@ -129,6 +148,7 @@ How to work:
 - Similarity is your honest 0–1 estimate. Use below 0.5 when nothing fits well.
 - Give two runners-up for each match.
 - Be accurate. Use widely accepted dates and characterisations. If you are unsure of a fact, leave it out rather than guess. Do not invent laws, documents or treaties.
+- If you mention any treaty or international agreement (for example in the Mars analysis), list each one in treatiesCited with its exact name and signing year. Every citation is checked independently; ones that cannot be verified are removed from what the user sees.
 - Plain English, no jargon without a short gloss. Neutral tone about contested regimes.`;
 
 function briefDesign(d: AssessmentData, nationName?: string) {
@@ -203,7 +223,7 @@ export async function analyseWithClaude(
   client: MessagesClient,
   input: AssessmentData,
   nationName?: string,
-): Promise<HistoricalAnalysis> {
+): Promise<HistoricalAnalysis & { citations: Citation[] }> {
   let response: any;
   try {
     response = await client.beta.messages.create({
@@ -245,5 +265,11 @@ export async function analyseWithClaude(
     offworld: set(parsed.offworld),
     summary: parsed.summary,
     caveats: parsed.caveats,
+    citations: parsed.treatiesCited.map(t => ({
+      name: t.name,
+      year: t.year || undefined,
+      article: t.article || undefined,
+      relevance: t.relevance,
+    })),
   };
 }

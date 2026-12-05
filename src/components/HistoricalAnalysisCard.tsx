@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Landmark, Coins, Rocket, Sparkles, Cpu } from 'lucide-react';
+import { Landmark, Coins, Rocket, Sparkles, Cpu, ScrollText, ShieldCheck } from 'lucide-react';
 import { AssessmentData } from '../types';
 import { HistoricalAnalysis, HistoricalMatch, matchHistorical } from '../analysis/historicalMatch';
 import { getHistoricalAnalysis } from '../lib/aiAnalysis';
@@ -110,6 +110,42 @@ export default function HistoricalAnalysisCard({ assessment, nationName }: Props
         <MatchBlock icon={<Landmark className="h-4 w-4" />} label="Government analogue" m={analysis.offworld.government} />
         <MatchBlock icon={<Coins className="h-4 w-4" />} label="Economic analogue" m={analysis.offworld.economy} />
       </div>
+
+      {(analysis.treaties?.length ?? 0) > 0 && (
+        <div className="mt-6">
+          <h4 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+            <ScrollText className="h-4 w-4" /> Treaties cited
+          </h4>
+          <ul className="mt-2 space-y-2">
+            {analysis.treaties!.map(t => (
+              <li key={`${t.name}-${t.year}`} className="rounded-lg border border-gray-200 bg-white p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-gray-900">
+                    {t.name}
+                    {t.year ? ` (${t.year})` : ''}
+                    {t.article ? `, ${t.article}` : ''}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${t.status === 'ai-verified' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {t.status === 'verified' ? 'Verified' : t.status === 'corrected' ? 'Verified, corrected' : 'Checked by AI reviewer'}
+                  </span>
+                </div>
+                {t.cited.relevance && <p className="mt-1 text-gray-700">{t.cited.relevance}</p>}
+                {t.notes.length > 0 && <p className="mt-1 text-xs text-gray-500">{t.notes.join(' ')}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {analysis.citationReview && analysis.citationReview.dropped.length + analysis.citationReview.flagged.length > 0 && (
+        <p className="mt-3 text-xs text-gray-500">
+          {analysis.citationReview.dropped.length > 0 &&
+            `Removed ${analysis.citationReview.dropped.length} citation(s) that could not be verified: ${analysis.citationReview.dropped.map(d => d.name).join(', ')}. `}
+          {analysis.citationReview.flagged.length > 0 && `Marked as unverified: ${analysis.citationReview.flagged.join(', ')}.`}
+        </p>
+      )}
 
       {analysis.caveats.length > 0 && (
         <ul className="mt-4 space-y-1 text-xs text-gray-500">{analysis.caveats.map(c => <li key={c}>{c}</li>)}</ul>
