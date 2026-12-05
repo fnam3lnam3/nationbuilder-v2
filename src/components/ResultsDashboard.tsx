@@ -4,6 +4,8 @@ import PolicyEditor from './PolicyEditor';
 import QuadrantChart from './QuadrantChart';
 import { AssessmentData, User, ResultsData } from '../types';
 import { withResolvedChoices, resolveChoices } from '../utils/resolveChoices';
+import { analyseStability } from '../model/stability';
+import SurvivalPanel from './SurvivalPanel';
 
 interface ResultsDashboardProps {
   assessmentData: AssessmentData;
@@ -59,21 +61,11 @@ export default function ResultsDashboard({
   
   // Mock results generation based on assessment data
   const generateResults = (data: AssessmentData): ResultsData => {
-    // This would normally call an AI service
-    const baseEfficiency = Math.min(90, (data.resources * 8) + (data.technologyLevel * 5) + (data.educationLevel * 3));
-    const baseRights = Math.min(95, (data.educationLevel * 7) + (data.technologyLevel * 4) + (data.religiousDiversity * 3));
-    const baseAdaptability = Math.min(88, (data.technologyLevel * 8) + (data.educationLevel * 5) + (data.resources * 2));
-    const baseCohesion = Math.min(92, (100 - data.religiousDiversity * 5) + (data.educationLevel * 4) + (data.languages <= 3 ? 20 : 0));
-    
+    // Metrics come from the stability model (src/model/stability.ts):
+    // m = σ(W x + b), replacing the old hand-tuned Math.min(90, …) formulas.
+    const stability = analyseStability(data);
     return {
-      metrics: {
-        resourceEfficiency: baseEfficiency,
-        rightsProtection: baseRights,
-        adaptability: baseAdaptability,
-        socialCohesion: baseCohesion,
-        economicGrowth: Math.min(85, baseEfficiency * 0.8 + baseAdaptability * 0.2),
-        sustainability: Math.min(90, baseEfficiency * 0.6 + baseAdaptability * 0.4)
-      },
+      metrics: stability.metrics,
       politicalAnalysis: {
         actualGovernanceType: getActualGovernanceType(data),
         evolutionPrediction: getPoliticalEvolution(data),
@@ -567,6 +559,7 @@ export default function ResultsDashboard({
 
   const resolved = resolveChoices(assessmentData);
   const results = generateResults(withResolvedChoices(assessmentData));
+  const stability = analyseStability(assessmentData);
 
   const downloadConstitution = () => {
     const content = `CONSTITUTION\n\nPREAMBLE\n${results.constitution.preamble}\n\n${results.constitution.articles.map((article, index) => `ARTICLE ${index + 1}: ${article.title.toUpperCase()}\n${article.content}`).join('\n\n')}\n\nADOPTION MECHANISM\n${results.constitution.adoptionMechanism}\n\nAMENDMENT PROCESS\n${results.constitution.amendmentProcess}\n\nLAWMAKING PROCESS\n${results.constitution.lawmakingProcess}\n\nSIGNATURE BLOCK\n${results.constitution.signatureBlock.map(role => `_________________________\n${role}`).join('\n\n')}`;
@@ -716,6 +709,8 @@ export default function ResultsDashboard({
                 color="text-green-600"
               />
             </div>
+
+            <SurvivalPanel result={stability} />
 
             {/* 4-Quadrant Chart */}
             <QuadrantChart metrics={results.metrics} />
