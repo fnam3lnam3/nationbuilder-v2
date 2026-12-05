@@ -66,31 +66,36 @@ const matchJson = {
     differences: { type: 'array', items: { type: 'string' } },
   },
 };
+// The match and match-set shapes are defined once in $defs and referenced, not
+// inlined eight times: the inlined version compiled to a grammar the API
+// rejects as too large.
+const ref = (name: string) => ({ $ref: `#/$defs/${name}` });
 const matchSetJson = {
   type: 'object',
   additionalProperties: false,
   required: ['government', 'economy', 'runnersUp'],
   properties: {
-    government: matchJson,
-    economy: matchJson,
+    government: ref('match'),
+    economy: ref('match'),
     runnersUp: {
       type: 'object',
       additionalProperties: false,
       required: ['government', 'economy'],
       properties: {
-        government: { type: 'array', items: matchJson },
-        economy: { type: 'array', items: matchJson },
+        government: { type: 'array', items: ref('match') },
+        economy: { type: 'array', items: ref('match') },
       },
     },
   },
 };
 export const OUTPUT_JSON_SCHEMA = {
+  $defs: { match: matchJson, matchSet: matchSetJson },
   type: 'object',
   additionalProperties: false,
   required: ['asDesigned', 'offworld', 'summary', 'caveats', 'treatiesCited'],
   properties: {
-    asDesigned: matchSetJson,
-    offworld: matchSetJson,
+    asDesigned: ref('matchSet'),
+    offworld: ref('matchSet'),
     summary: { type: 'string' },
     caveats: { type: 'array', items: { type: 'string' } },
     treatiesCited: {
