@@ -21,12 +21,29 @@ const json = (status: number, body: unknown) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 
+/**
+ * Browsers send Origin on cross-site POSTs. Reject any that don't match the
+ * host the request came in on, so other sites can't spend our Claude credits
+ * through visitors' browsers. Requests without Origin (curl, scripts) are
+ * left to the per-IP rate limit below.
+ */
+export function sameOrigin(req: Request): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === new URL(req.url).host;
+  } catch {
+    return false;
+  }
+}
+
 export function makeHandler(
   getClient: () => MessagesClient | null,
   getReviewer: (client: MessagesClient) => Reviewer = makeClaudeReviewer,
 ) {
   return async (req: Request): Promise<Response> => {
     if (req.method !== 'POST') return json(405, { error: 'POST only' });
+    if (!sameOrigin(req)) return json(403, { error: 'Forbidden' });
     const raw = await req.text();
     if (raw.length > MAX_BODY_BYTES) return json(413, { error: 'Request too large' });
 
@@ -58,4 +75,11 @@ export function makeHandler(
 
 export default makeHandler(() => (process.env.ANTHROPIC_API_KEY ? new Anthropic() : null));
 
-export const config: Config = { path: '/api/analyze' };
+// Each request can make two Claude calls, so cap it per visitor: 5 requests a
+// minute per IP on this domain. Netlify answers the rest with 429 before the
+// function runs, and the browser falls back to the offline match.
+export const config: Config = {
+  path: '/api/analyze',
+  method: 'POST',
+  rateLimit: { windowSize: 60, windowLimit: 5, aggregateBy: ['ip', 'domain'] },
+};

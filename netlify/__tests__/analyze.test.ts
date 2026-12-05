@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
-import { makeHandler } from '../functions/analyze';
+import { makeHandler, sameOrigin, config } from '../functions/analyze';
 import { analyseWithClaude, MODEL, OUTPUT_JSON_SCHEMA, buildUserMessage, AnalysisError } from '../lib/claudeAnalysis';
 import { normalizeAssessment } from '../../src/utils/normalizeAssessment';
 
@@ -144,5 +144,31 @@ describe('Claude reviewer', () => {
     const { makeClaudeReviewer } = await import('../lib/treatyRedTeam');
     const { client } = fakeClient({ stop_reason: 'refusal', content: [] });
     expect(await makeClaudeReviewer(client)([{ name: 'X Treaty' }])).toEqual([]);
+  });
+});
+
+
+describe('abuse limits', () => {
+  const req = (origin?: string) =>
+    new Request('https://nationbuilder.pro/api/analyze', {
+      method: 'POST',
+      headers: origin ? { origin } : {},
+      body: '{}',
+    });
+
+  it('allows same-site and no-Origin requests', () => {
+    expect(sameOrigin(req('https://nationbuilder.pro'))).toBe(true);
+    expect(sameOrigin(req())).toBe(true);
+  });
+
+  it('rejects other sites', async () => {
+    expect(sameOrigin(req('https://evil.example'))).toBe(false);
+    expect(sameOrigin(req('not a url'))).toBe(false);
+    const res = await makeHandler(() => null)(req('https://evil.example'));
+    expect(res.status).toBe(403);
+  });
+
+  it('is rate limited per IP', () => {
+    expect(config.rateLimit).toEqual({ windowSize: 60, windowLimit: 5, aggregateBy: ['ip', 'domain'] });
   });
 });
