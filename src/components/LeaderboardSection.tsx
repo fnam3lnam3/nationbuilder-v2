@@ -1,14 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { Trophy, Crown, Zap, Eye, LogIn } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Trophy, Crown, Zap, Eye } from 'lucide-react';
 import { getLeaderboardEntries, LeaderboardEntry } from '../utils/leaderboard';
 
 interface LeaderboardSectionProps {
   onViewNation: (nationId: string) => void;
-  user: any;
-  onLogin: () => void;
+  user?: any;
+  onLogin?: () => void;
 }
 
-export default function LeaderboardSection({ onViewNation, user, onLogin }: LeaderboardSectionProps) {
+export default function LeaderboardSection({ onViewNation }: LeaderboardSectionProps) {
   const [leaderboards, setLeaderboards] = useState<{
     utopian: LeaderboardEntry[];
     dystopian: LeaderboardEntry[];
@@ -23,6 +23,9 @@ export default function LeaderboardSection({ onViewNation, user, onLogin }: Lead
 
   useEffect(() => {
     loadLeaderboards();
+    const refresh = () => loadLeaderboards();
+    window.addEventListener('leaderboardsChanged', refresh);
+    return () => window.removeEventListener('leaderboardsChanged', refresh);
   }, []);
 
   const loadLeaderboards = async () => {
@@ -37,10 +40,6 @@ export default function LeaderboardSection({ onViewNation, user, onLogin }: Lead
   };
 
   const handleViewNation = (nationId: string) => {
-    if (!user) {
-      onLogin();
-      return;
-    }
     onViewNation(nationId);
   };
 
@@ -77,16 +76,17 @@ export default function LeaderboardSection({ onViewNation, user, onLogin }: Lead
       ) : (
         <div className="space-y-2">
           {entries.map((entry, index) => (
-            <div 
+            <button
+              type="button"
               key={entry.id}
-              className="bg-white/10 rounded-lg p-3 hover:bg-white/20 transition-colors cursor-pointer group"
+              className="w-full text-left bg-white/10 rounded-lg p-3 hover:bg-white/20 transition-colors cursor-pointer group"
               onClick={() => handleViewNation(entry.id)}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <span className="text-white/60 text-sm font-medium">#{index + 1}</span>
                   <div className="flex flex-col">
-                    <span className="text-white font-medium text-sm truncate max-w-[120px]">
+                    <span className="text-white font-medium text-sm truncate max-w-[160px]">
                       {entry.name}
                     </span>
                     <span className="text-white/50 text-xs">
@@ -105,7 +105,7 @@ export default function LeaderboardSection({ onViewNation, user, onLogin }: Lead
                 Pop: {entry.assessmentData.population.toLocaleString()} • 
                 {entry.assessmentData.politicalStructure}
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -113,31 +113,13 @@ export default function LeaderboardSection({ onViewNation, user, onLogin }: Lead
       {/* View Full Leaderboard Button */}
       <div className="mt-4 pt-3 border-t border-white/20">
         <button
-          onClick={() => {
-            if (!user) {
-              onLogin();
-              return;
-            }
-            // This will be handled by parent component
-            window.dispatchEvent(new CustomEvent('showExpandedLeaderboard'));
-          }}
+          onClick={() => window.dispatchEvent(new CustomEvent('showExpandedLeaderboard'))}
           className="w-full flex items-center justify-center space-x-2 bg-white/20 hover:bg-white/30 text-white px-3 py-2 rounded-lg text-sm transition-colors"
         >
           <span>View Full Leaderboard (Top 30)</span>
         </button>
       </div>
       
-      {!user && entries.length > 0 && (
-        <div className="mt-4 pt-3 border-t border-white/20">
-          <button
-            onClick={onLogin}
-            className="w-full flex items-center justify-center space-x-2 bg-white/20 hover:bg-white/30 text-white px-3 py-2 rounded-lg text-sm transition-colors"
-          >
-            <LogIn className="h-3 w-3" />
-            <span>Login to View Nations</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 

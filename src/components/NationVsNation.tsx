@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Swords, Download, X, Plus, Trash2, BarChart3, TrendingUp, Shield, Globe } from 'lucide-react';
 import { SavedNation, AssessmentData } from '../types';
 import { calculateUtopianScore, calculateDystopianScore, calculateMartianScore } from '../utils/leaderboard';

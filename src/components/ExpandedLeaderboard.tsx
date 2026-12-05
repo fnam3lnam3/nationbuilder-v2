@@ -1,20 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { Trophy, Crown, Zap, X, Eye, LogIn } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Trophy, Crown, Zap, X, Eye } from 'lucide-react';
 import { getExpandedLeaderboardEntries, LeaderboardEntry } from '../utils/leaderboard';
 
 interface ExpandedLeaderboardProps {
   onClose: () => void;
   onViewNation: (nationId: string) => void;
-  user: any;
-  onLogin: () => void;
+  user?: any;
+  onLogin?: () => void;
   subscription: any;
 }
 
 export default function ExpandedLeaderboard({ 
   onClose, 
   onViewNation, 
-  user, 
-  onLogin,
   subscription 
 }: ExpandedLeaderboardProps) {
   const [leaderboards, setLeaderboards] = useState<{
@@ -46,10 +44,6 @@ export default function ExpandedLeaderboard({
   };
 
   const handleViewNation = (nationId: string) => {
-    if (!user) {
-      onLogin();
-      return;
-    }
     onViewNation(nationId);
   };
 
@@ -202,21 +196,6 @@ export default function ExpandedLeaderboard({
             />
           )}
 
-          {!user && (
-            <div className="mt-6 bg-blue-50 border border-blue-200 rounded-lg p-4 text-center">
-              <LogIn className="h-8 w-8 text-blue-600 mx-auto mb-2" />
-              <p className="text-blue-800 font-medium mb-2">Login Required</p>
-              <p className="text-blue-600 text-sm mb-3">
-                Sign in to view individual nation details and create your own nations.
-              </p>
-              <button
-                onClick={onLogin}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
-              >
-                Sign In
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

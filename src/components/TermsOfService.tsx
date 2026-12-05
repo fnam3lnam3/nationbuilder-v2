@@ -1,4 +1,3 @@
-import React from 'react';
 import { Scale, ArrowLeft, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 
 interface TermsOfServiceProps {

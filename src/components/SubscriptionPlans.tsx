@@ -1,12 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Crown, Check, Loader2 } from 'lucide-react';
 import { stripeProducts } from '../stripe-config';
-import { createClient } from '@supabase/supabase-js';
+import { requireSupabase } from '../lib/supabase';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
 
 interface SubscriptionPlansProps {
   user: any;
@@ -25,7 +21,7 @@ export default function SubscriptionPlans({ user, onClose }: SubscriptionPlansPr
 
   const fetchCurrentSubscription = async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await requireSupabase()
         .from('stripe_user_subscriptions')
         .select('*')
         .maybeSingle();
@@ -47,7 +43,7 @@ export default function SubscriptionPlans({ user, onClose }: SubscriptionPlansPr
     setLoading(priceId);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await requireSupabase().auth.getSession();
       
       if (!session) {
         throw new Error('No active session');

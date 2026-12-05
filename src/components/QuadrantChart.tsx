@@ -1,5 +1,4 @@
-import React from 'react';
-import { BarChart3, TrendingUp, Shield, PieChart } from 'lucide-react';
+import { BarChart3, TrendingUp, Shield } from 'lucide-react';
 
 interface QuadrantChartProps {
   metrics: {
