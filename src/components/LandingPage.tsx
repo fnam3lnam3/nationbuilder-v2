@@ -153,15 +153,15 @@ export default function LandingPage({
       </header>
 
       {/* Hero Section */}
-      <section className="px-6 py-16">
+      <section className="px-6 py-8 sm:py-16">
         <div className="max-w-4xl mx-auto text-center">
-          <h2 className="text-5xl font-bold text-white mb-6 leading-tight">
+          <h2 className="text-4xl sm:text-5xl font-bold text-white mb-4 sm:mb-6 leading-tight">
             Design the Future of
             <span className="block text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400">
               Human Governance
             </span>
           </h2>
-          <p className="text-xl text-blue-100 mb-8 max-w-2xl mx-auto">
+          <p className="text-lg sm:text-xl text-blue-100 mb-8 max-w-2xl mx-auto">
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-400 font-bold">
               Make a Utopia. Rule a Dystopia. Colonize Mars.
             </span>
@@ -179,11 +179,11 @@ export default function LandingPage({
             </a>
           </p>
           <p className="text-sm text-blue-100 mb-4 max-w-2xl mx-auto">
-            Nationbuilder is an AI-powered app that creates a Nation with a government, economy, society, and resourcing that you define. Download a free, model constitution. AI assessment pulls from human history and a simulation model to assess and optimize your nation.
+            Design a nation's government, economy and society in a few minutes. Get a model constitution, its odds of lasting, and the closest matches from human history.
           </p>
           <button
             onClick={onStartAssessment}
-            className="bg-gradient-to-r from-yellow-400 to-yellow-600 hover:from-yellow-500 hover:to-yellow-700 text-yellow-900 font-bold py-6 px-12 rounded-xl transform hover:scale-105 transition-all duration-200 shadow-2xl mx-auto text-3xl border-2 border-yellow-300"
+            className="bg-gradient-to-r from-yellow-400 to-yellow-600 hover:from-yellow-500 hover:to-yellow-700 text-yellow-900 font-bold py-4 px-8 sm:py-6 sm:px-12 rounded-xl transform hover:scale-105 transition-all duration-200 shadow-2xl mx-auto text-2xl sm:text-3xl border-2 border-yellow-300 w-full sm:w-auto"
           >
             Build Your Nation
           </button>

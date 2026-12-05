@@ -90,15 +90,4 @@ export interface ResultsData {
       weaknesses: string[];
     };
   };
-  constitution: {
-    preamble: string;
-    articles: Array<{
-      title: string;
-      content: string;
-    }>;
-    adoptionMechanism: string;
-    amendmentProcess: string;
-    lawmakingProcess: string;
-    signatureBlock: string[];
-  };
 }

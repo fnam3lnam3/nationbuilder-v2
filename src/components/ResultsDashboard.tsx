@@ -4,6 +4,12 @@ import PolicyEditor from './PolicyEditor';
 import QuadrantChart from './QuadrantChart';
 import { AssessmentData, User, ResultsData } from '../types';
 import { withResolvedChoices, resolveChoices } from '../utils/resolveChoices';
+import { analyseStability } from '../model/stability';
+import SurvivalPanel from './SurvivalPanel';
+import HistoricalAnalysisCard from './HistoricalAnalysisCard';
+import ConstitutionView from './ConstitutionView';
+import { downloadConstitution } from '../constitution/download';
+import { generateConstitution } from '../constitution/generate';
 
 interface ResultsDashboardProps {
   assessmentData: AssessmentData;
@@ -59,21 +65,11 @@ export default function ResultsDashboard({
   
   // Mock results generation based on assessment data
   const generateResults = (data: AssessmentData): ResultsData => {
-    // This would normally call an AI service
-    const baseEfficiency = Math.min(90, (data.resources * 8) + (data.technologyLevel * 5) + (data.educationLevel * 3));
-    const baseRights = Math.min(95, (data.educationLevel * 7) + (data.technologyLevel * 4) + (data.religiousDiversity * 3));
-    const baseAdaptability = Math.min(88, (data.technologyLevel * 8) + (data.educationLevel * 5) + (data.resources * 2));
-    const baseCohesion = Math.min(92, (100 - data.religiousDiversity * 5) + (data.educationLevel * 4) + (data.languages <= 3 ? 20 : 0));
-    
+    // Metrics come from the stability model (src/model/stability.ts):
+    // m = σ(W x + b), replacing the old hand-tuned Math.min(90, …) formulas.
+    const stability = analyseStability(data);
     return {
-      metrics: {
-        resourceEfficiency: baseEfficiency,
-        rightsProtection: baseRights,
-        adaptability: baseAdaptability,
-        socialCohesion: baseCohesion,
-        economicGrowth: Math.min(85, baseEfficiency * 0.8 + baseAdaptability * 0.2),
-        sustainability: Math.min(90, baseEfficiency * 0.6 + baseAdaptability * 0.4)
-      },
+      metrics: stability.metrics,
       politicalAnalysis: {
         actualGovernanceType: getActualGovernanceType(data),
         evolutionPrediction: getPoliticalEvolution(data),
@@ -97,8 +93,7 @@ export default function ResultsDashboard({
       comparisons: {
         historicalSimilar: getHistoricalComparisons(data),
         strengthsWeaknesses: getStrengthsWeaknesses(data)
-      },
-      constitution: generateConstitution(data, customPolicies)
+      }
     };
   };
 
@@ -508,76 +503,12 @@ export default function ResultsDashboard({
     return { strengths, weaknesses };
   };
 
-  const generateConstitution = (data: AssessmentData, policies: Record<string, string>) => {
-    const ethicalClause = policies.ethical ? `\n\nEthical Framework: ${policies.ethical}` : '';
-    const economicClause = policies.economic ? `\n\nEconomic Policies: ${policies.economic}` : '';
-    const judicialClause = policies.judicial ? `\n\nJudicial Procedures: ${policies.judicial}` : '';
-    const environmentalClause = policies.environmental ? `\n\nEnvironmental Stewardship: ${policies.environmental}` : '';
-
-    const socialOrgText = Array.isArray(data.socialOrganization) 
-      ? data.socialOrganization.includes('Individualism') ? 'individual liberty and personal responsibility' : 'collective prosperity and social harmony'
-      : data.socialOrganization === 'Individualism' ? 'individual liberty and personal responsibility' : 'collective prosperity and social harmony';
-
-    return {
-      preamble: `We, the people of this nation, united in our commitment to ${socialOrgText}, establish this Constitution to ensure ${data.politicalStructure === 'Direct democracy' ? 'direct democratic participation' : 'effective governance'} and promote the general welfare of all citizens.${ethicalClause}`,
-      articles: [
-        {
-          title: 'Fundamental Rights and Freedoms',
-          content: `All citizens shall enjoy fundamental rights including freedom of expression, assembly, and belief. ${data.legalFramework.includes('Habeas corpus') ? 'Habeas corpus protections ensure no citizen may be detained without legal justification.' : ''} ${data.legalFramework.includes('Trial by peers') ? 'All citizens have the right to trial by a jury of their peers.' : ''} ${data.legalFramework.includes('Ability to appeal judicial judgments') ? 'Citizens may appeal judicial decisions through established appellate processes.' : ''}${judicialClause}`
-        },
-        {
-          title: 'Governance Structure and Institutions',
-          content: `The nation shall be governed through ${data.politicalStructure.toLowerCase()} with power distributed among ${data.politicalStructure === 'Direct democracy' ? 'citizen assemblies and digital platforms' : 'elected representatives and appointed officials'}. The following institutions shall be established: ${getInstitutionalRecommendations(data).join(', ')}. ${data.technologyLevel >= 7 ? 'Advanced technology shall be used to enhance democratic participation and government efficiency.' : ''}`
-        },
-        {
-          title: 'Economic System and Resource Management',
-          content: `The economic system shall be based on ${getActualEconomicSystem(data)} principles, ensuring ${data.economicModel === 'Free market' ? 'free enterprise with appropriate regulation' : data.economicModel === 'Barter' ? 'equitable resource distribution and sustainability' : 'optimal resource allocation for all citizens'}. Economic stabilization measures include: ${getStabilizationMeasures(data).join('; ')}.${economicClause}`
-        },
-        {
-          title: 'Education, Healthcare, and Social Development',
-          content: `Education shall be ${data.educationSystem.includes('Universal public') ? 'universally accessible and publicly funded' : 'available through diverse pathways'} to ensure all citizens can reach their full potential. ${data.educationSystem.includes('Virtual-remote') ? 'Digital learning platforms shall be used to enhance educational access.' : ''} Healthcare access shall be guaranteed through ${data.healthcare.includes('Universal access') ? 'universal coverage' : 'comprehensive public-private partnerships'}.`
-        },
-        {
-          title: 'Justice and Legal Framework',
-          content: `Justice shall be administered fairly and transparently. ${data.legalFramework.includes('Trial by peers') ? 'Citizens accused of crimes have the right to trial by jury.' : ''} ${data.legalFramework.includes('Sentencing by peers') ? 'Sentencing shall involve peer participation where appropriate.' : ''} ${data.legalFramework.includes('Ability to appeal police actions') ? 'Citizens may challenge police actions through independent review processes.' : ''} ${data.legalFramework.includes('Punishment for graft') ? 'Corruption and graft shall be severely punished.' : ''} ${data.legalFramework.includes('Capital punishment is available') ? 'Capital punishment may be imposed for the most serious crimes.' : 'Capital punishment is prohibited.'} ${data.legalFramework.includes('Executive power as final authority') ? 'Executive authority serves as the final arbiter in matters of national security.' : ''}`
-         },
-         {
-           title: 'Environmental Protection and Sustainability',
-           content: `The nation commits to environmental protection and sustainable development. ${data.environmentalChallenges.length > 0 ? 'Special attention shall be given to addressing ' + data.environmentalChallenges.join(', ') + '.' : ''} Future generations have the right to a healthy environment. An Environmental Security Council shall oversee long-term sustainability planning.${environmentalClause}`
-        },
-        {
-          title: 'Amendment Process and Legal Framework',
-          content: `This Constitution may be amended by a ${data.politicalStructure === 'Direct democracy' ? 'two-thirds majority in a national referendum' : 'three-fourths majority of the Legislative Assembly followed by ratification in regional assemblies'}. Laws shall be enacted by the Legislative Assembly with review by the Constitutional Court. ${data.legalFramework.includes('Ability to lobby lawmakers directly') ? 'Citizens have the right to petition and lobby their representatives directly.' : ''} Emergency powers may be invoked only during declared national emergencies with automatic sunset clauses and judicial oversight. ${data.legalFramework.includes('Eligibility for holding elected roles is based upon more than age') ? 'Eligibility for elected office requires additional qualifications beyond minimum age.' : 'Elected office eligibility is based primarily on age and citizenship requirements.'}`
-        }
-      ],
-      adoptionMechanism: data.politicalStructure === 'Direct democracy' 
-        ? 'This Constitution shall be adopted by direct national referendum requiring a simple majority of eligible voters with minimum 60% turnout.'
-        : 'This Constitution shall be adopted by a Constitutional Convention with ratification by regional assemblies representing at least 75% of the population.',
-      amendmentProcess: data.politicalStructure === 'Direct democracy'
-        ? 'Amendments require proposal by 100,000 citizens or the Legislative Assembly, followed by national referendum with two-thirds majority approval.'
-        : 'Amendments require proposal by one-third of Legislative Assembly members, passage by three-fourths majority, and ratification by three-fourths of regional assemblies.',
-      lawmakingProcess: `Laws are proposed by Legislative Assembly members or citizen initiative (${data.politicalStructure === 'Direct democracy' ? '50,000 signatures' : 'through representatives'}), debated in committee, voted by simple majority, reviewed by Constitutional Court for constitutionality, and signed by the Executive Council. Emergency legislation may bypass normal procedures with automatic review within 90 days.`,
-      signatureBlock: data.politicalStructure === 'Direct democracy'
-        ? ['Chief Citizen Advocate', 'Speaker of Citizen Assembly', 'Constitutional Court Chief Justice', 'Regional Representatives Council Chair']
-        : data.politicalStructure === 'Technocracy'
-        ? ['Chief Technical Officer', 'Science Council Chair', 'Constitutional Court Chief Justice', 'Citizens Oversight Committee Chair']
-        : ['President/Prime Minister', 'Legislative Assembly Speaker', 'Constitutional Court Chief Justice', 'Regional Governors Council Chair']
-    };
-  };
-
   const resolved = resolveChoices(assessmentData);
   const results = generateResults(withResolvedChoices(assessmentData));
+  const stability = analyseStability(assessmentData);
 
-  const downloadConstitution = () => {
-    const content = `CONSTITUTION\n\nPREAMBLE\n${results.constitution.preamble}\n\n${results.constitution.articles.map((article, index) => `ARTICLE ${index + 1}: ${article.title.toUpperCase()}\n${article.content}`).join('\n\n')}\n\nADOPTION MECHANISM\n${results.constitution.adoptionMechanism}\n\nAMENDMENT PROCESS\n${results.constitution.amendmentProcess}\n\nLAWMAKING PROCESS\n${results.constitution.lawmakingProcess}\n\nSIGNATURE BLOCK\n${results.constitution.signatureBlock.map(role => `_________________________\n${role}`).join('\n\n')}`;
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'constitution.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const constitution = generateConstitution(assessmentData, customPolicies);
+  const handleDownloadConstitution = () => downloadConstitution(constitution, 'md');
 
   const MetricCard = ({ title, value, icon: Icon, color }: { title: string; value: number; icon: any; color: string }) => (
     <div className="bg-white rounded-lg p-6 shadow-sm border border-gray-200">
@@ -599,45 +530,52 @@ export default function ResultsDashboard({
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white shadow-sm border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center space-x-4">
+      {/* Header: title row, then actions that wrap on small screens (the old
+          single row of four buttons forced phones to render at double width). */}
+      <header className="border-b border-gray-200 bg-white shadow-sm">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-2">
               <button
                 onClick={onBack}
-                className="flex items-center space-x-2 text-gray-600 hover:text-gray-800 transition-colors"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-800"
               >
                 <ChevronLeft className="h-5 w-5" />
                 <span>Back</span>
               </button>
-              <h1 className="text-xl font-bold text-gray-900">Nation Analysis Results</h1>
+              <h1 className="truncate text-lg font-bold text-gray-900 sm:text-xl">Nation Analysis Results</h1>
             </div>
-            <div className="flex items-center space-x-3">
-              <button
-                onClick={() => setShowPolicyEditor(true)}
-                className="flex items-center space-x-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition-colors"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>Customize Policies</span>
-              </button>
-              <button
-                onClick={downloadConstitution}
-                className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
-              >
-                <Download className="h-4 w-4" />
-                <span>Download Constitution</span>
-              </button>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
               <button
                 onClick={() => onSaveNation('My Nation')}
-                className="flex items-center space-x-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-green-700"
               >
                 {user || canSaveWithoutLogin ? <Save className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
                 <span>{user || canSaveWithoutLogin ? (isExistingNation ? 'Update Nation' : 'Save Nation') : 'Login to Save'}</span>
               </button>
               <button
+                onClick={handleDownloadConstitution}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              >
+                <Download className="h-4 w-4" />
+                <span>
+                  <span className="sm:hidden">Constitution</span>
+                  <span className="hidden sm:inline">Download Constitution</span>
+                </span>
+              </button>
+              <button
+                onClick={() => setShowPolicyEditor(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-purple-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-700"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>
+                  <span className="sm:hidden">Policies</span>
+                  <span className="hidden sm:inline">Customize Policies</span>
+                </span>
+              </button>
+              <button
                 onClick={onStartNew}
-                className="flex items-center space-x-2 bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
               >
                 <RefreshCw className="h-4 w-4" />
                 <span>New Analysis</span>
@@ -647,25 +585,27 @@ export default function ResultsDashboard({
         </div>
       </header>
 
-      {/* Navigation Tabs */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-6">
+      {/* Navigation Tabs: full-width, thumb-sized, scroll if needed */}
+      <div className="sticky top-0 z-10 border-b border-gray-200 bg-white">
+        <div className="mx-auto max-w-7xl px-2 sm:px-6 lg:px-8">
+          <nav className="flex overflow-x-auto" role="tablist" aria-label="Results sections">
             {[
               { id: 'overview', label: 'Overview', icon: BarChart3 },
-              { id: 'analysis', label: 'Detailed Analysis', icon: TrendingUp },
+              { id: 'analysis', label: 'Analysis', icon: TrendingUp },
               { id: 'constitution', label: 'Constitution', icon: Shield }
             ].map(tab => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center space-x-2 py-3 px-2 border-b-2 font-semibold text-xs transition-colors ${
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition-colors sm:flex-none ${
                   activeTab === tab.id
-                    ? 'border-blue-600 text-blue-700 bg-blue-50'
-                    : 'border-transparent text-gray-600 hover:text-gray-800 hover:border-gray-400 hover:bg-gray-50'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-gray-600 hover:border-gray-400 hover:text-gray-800'
                 }`}
               >
-                <tab.icon className="h-3.5 w-3.5" />
+                <tab.icon className="h-4 w-4" />
                 <span>{tab.label}</span>
               </button>
             ))}
@@ -674,7 +614,7 @@ export default function ResultsDashboard({
       </div>
 
       {/* Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {activeTab === 'overview' && (
           <div className="space-y-8">
             {/* Metrics Grid */}
@@ -716,6 +656,10 @@ export default function ResultsDashboard({
                 color="text-green-600"
               />
             </div>
+
+            <SurvivalPanel result={stability} />
+
+            <HistoricalAnalysisCard assessment={assessmentData} />
 
             {/* 4-Quadrant Chart */}
             <QuadrantChart metrics={results.metrics} />
@@ -948,61 +892,7 @@ export default function ResultsDashboard({
 
         {activeTab === 'constitution' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-lg p-8 shadow-sm border border-gray-200">
-              <h3 className="text-2xl font-bold text-gray-900 mb-6">Constitution</h3>
-              
-              <div className="space-y-6">
-                <div>
-                  <h4 className="text-lg font-semibold text-gray-800 mb-3">Preamble</h4>
-                  <p className="text-gray-700 leading-relaxed">{results.constitution.preamble}</p>
-                </div>
-                
-                {results.constitution.articles.map((article, index) => (
-                  <div key={index} className="border-t border-gray-200 pt-6">
-                    <h4 className="text-lg font-semibold text-gray-800 mb-3">
-                      Article {index + 1}: {article.title}
-                    </h4>
-                    <p className="text-gray-700 leading-relaxed">{article.content}</p>
-                  </div>
-                ))}
-
-                <div className="border-t border-gray-200 pt-6">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-3">Adoption Mechanism</h4>
-                  <p className="text-gray-700 leading-relaxed">{results.constitution.adoptionMechanism}</p>
-                </div>
-
-                <div className="border-t border-gray-200 pt-6">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-3">Amendment Process</h4>
-                  <p className="text-gray-700 leading-relaxed">{results.constitution.amendmentProcess}</p>
-                </div>
-
-                <div className="border-t border-gray-200 pt-6">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-3">Lawmaking Process</h4>
-                  <p className="text-gray-700 leading-relaxed">{results.constitution.lawmakingProcess}</p>
-                </div>
-
-                <div className="border-t border-gray-200 pt-6">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-3">Signature Block</h4>
-                  <div className="grid grid-cols-2 gap-8 mt-8">
-                    {results.constitution.signatureBlock.map(role => (
-                      <div key={role} className="text-center">
-                        <div className="border-b border-gray-400 mb-2 pb-8"></div>
-                        <p className="text-sm text-gray-600">{role}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              
-              <div className="mt-8 pt-6 border-t border-gray-200">
-                <button
-                  onClick={downloadConstitution}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"
-                >
-                  Download Full Constitution
-                </button>
-              </div>
-            </div>
+            <ConstitutionView constitution={constitution} />
           </div>
         )}
       </div>
