@@ -1,5 +1,6 @@
 import { AssessmentData } from '../types';
 import { matchHistorical, HistoricalAnalysis } from '../analysis/historicalMatch';
+import { redTeamAnalysis } from '../analysis/treatyCheck';
 
 /**
  * Ask the server for the Claude analysis; fall back to the in-browser
@@ -12,7 +13,7 @@ export async function getHistoricalAnalysis(
   opts: { endpoint?: string; timeoutMs?: number; fetchImpl?: typeof fetch } = {},
 ): Promise<HistoricalAnalysis> {
   const { endpoint = '/api/analyze', timeoutMs = 45_000, fetchImpl = globalThis.fetch } = opts;
-  const offline = () => matchHistorical(assessment);
+  const offline = () => redTeamAnalysis(matchHistorical(assessment));
   if (!fetchImpl) return offline();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -26,7 +27,8 @@ export async function getHistoricalAnalysis(
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return offline();
     const data = (await res.json()) as HistoricalAnalysis;
     if (!data?.asDesigned?.government || !data?.offworld?.government) return offline();
-    return data;
+    // The server already verified treaties; anything that skipped that step is checked here.
+    return data.citationReview ? data : redTeamAnalysis(data);
   } catch {
     return offline();
   } finally {
