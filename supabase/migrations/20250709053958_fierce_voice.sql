@@ -25,7 +25,16 @@ WHERE pp.user_id IS NULL
   AND sn.deleted_at IS NULL;
 
 -- Now add the foreign key constraint to enable Supabase relationship understanding
-ALTER TABLE saved_nations 
-ADD CONSTRAINT fk_saved_nations_public_profiles 
-FOREIGN KEY (user_id) 
-REFERENCES public_profiles (user_id);
+-- The previous migration (icy_poetry) already adds this constraint; adding it
+-- again failed with "constraint already exists", so a fresh project could not
+-- apply the migration set. Only add it if it is missing.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_saved_nations_public_profiles'
+  ) THEN
+    ALTER TABLE saved_nations
+      ADD CONSTRAINT fk_saved_nations_public_profiles
+      FOREIGN KEY (user_id) REFERENCES public_profiles (user_id);
+  END IF;
+END $$;

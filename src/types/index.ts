@@ -48,6 +48,10 @@ export interface SavedNation {
   deletedAt?: Date | null;
   isPublic?: boolean;
   shareToken?: string | null;
+  /** Opted in to the public leaderboards (per nation, not per account). */
+  onLeaderboard?: boolean;
+  /** Display name shown on leaderboards for device-local nations. */
+  ownerName?: string;
 }
 
 export interface ResultsData {
@@ -61,14 +65,14 @@ export interface ResultsData {
   };
   politicalAnalysis: {
     actualGovernanceType: string;
-    evolutionPrediction: string;
+    evolutionPrediction: string[];
     failureCauses: string[];
     growthPathways: string[];
     institutionalRecommendations: string[];
   };
   economicAnalysis: {
     actualEconomicSystem: string;
-    systemEvolution: string;
+    systemEvolution: string[];
     failureRisks: string[];
     gdpGrowthPathways: string[];
     stabilizationMeasures: string[];

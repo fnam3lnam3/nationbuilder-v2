@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Save, LogIn, X, Trash2, Crown, AlertTriangle } from 'lucide-react';
 import { User, SavedNation } from '../types';
 
@@ -14,6 +14,8 @@ interface SaveNationDialogProps {
   onDeleteNation?: (nationId: string) => Promise<void>;
   onUpgrade?: () => void;
   subscription?: any;
+  /** When nations save to this device, no sign-in is needed. */
+  storageMode?: 'cloud' | 'device';
 }
 
 export default function SaveNationDialog({ 
@@ -27,7 +29,8 @@ export default function SaveNationDialog({
   maxNations = 5,
   onDeleteNation,
   onUpgrade,
-  subscription
+  subscription,
+  storageMode = 'cloud'
 }: SaveNationDialogProps) {
   const [nationName, setNationName] = useState(defaultName);
   const [saving, setSaving] = useState(false);
@@ -38,6 +41,7 @@ export default function SaveNationDialog({
   const [deleting, setDeleting] = useState(false);
 
   const isPremium = subscription?.subscription_status === 'active';
+  const upsell = storageMode === 'cloud' && !isPremium;
   const isAtLimit = savedNations.length >= maxNations;
   const canSaveMore = !isAtLimit || isExistingNation;
 
@@ -92,10 +96,10 @@ export default function SaveNationDialog({
     onClose();
   };
 
-  if (!user) {
+  if (!user && storageMode === 'cloud') {
     return (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <div className="bg-white rounded-2xl p-8 max-w-md w-full mx-4">
+        <div className="relative bg-white rounded-2xl p-8 max-w-md w-full mx-4">
           <div className="text-center mb-6">
             <Save className="h-12 w-12 text-blue-600 mx-auto mb-4" />
             <h3 className="text-xl font-semibold text-gray-900 mb-2">
@@ -116,7 +120,7 @@ export default function SaveNationDialog({
             </button>
             
             <button
-              onClick={handleDontSave}
+              onClick={onClose}
               className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 px-6 py-3 rounded-lg transition-colors"
             >
               Continue Without Saving
@@ -124,6 +128,7 @@ export default function SaveNationDialog({
           </div>
 
           <button
+            aria-label="Close"
             onClick={onClose}
             className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
           >
@@ -343,7 +348,7 @@ export default function SaveNationDialog({
             }
           </p>
           
-          {!isPremium && !isExistingNation && (
+          {upsell && !isExistingNation && (
             <div className="mt-3 text-sm text-gray-500">
               {savedNations.length}/{maxNations} nations saved
               {isAtLimit && (
@@ -388,7 +393,7 @@ export default function SaveNationDialog({
         ) : (
           <div className="space-y-3">
             {/* At limit - show upgrade or delete options */}
-            {!isPremium && (
+            {upsell && (
               <button
                 onClick={() => setShowUpgradeOption(true)}
                 className="w-full bg-yellow-500 hover:bg-yellow-600 text-yellow-900 px-4 py-2 rounded-lg transition-colors font-medium flex items-center justify-center space-x-2"

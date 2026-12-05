@@ -1,10 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
 import { SavedNation, AssessmentData } from '../types';
+import { localNations } from '../lib/localNations';
+import { TEMPLATE_NATIONS } from './templateNations';
+import { ARCHETYPE_NATIONS } from './archetypeNations';
+import { ARCHETYPE_TEMPLATES } from './archetypeTemplates';
+import { normalizeAssessment, isOffworld } from './normalizeAssessment';
+import { supabase, isBackendConfigured } from '../lib/supabase';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
 
 export interface LeaderboardEntry {
   id: string;
@@ -14,8 +15,13 @@ export interface LeaderboardEntry {
   assessmentData: AssessmentData;
   customPolicies?: any;
   createdAt: Date;
-  category: 'utopian' | 'dystopian' | 'martian';
+  category: LeaderboardCategory;
+  /** Where the entry came from: built-in historical archive, this device, or the online board. */
+  source: 'archive' | 'device' | 'online';
 }
+
+export type LeaderboardCategory = 'utopian' | 'dystopian' | 'martian';
+export type Leaderboards = Record<LeaderboardCategory, LeaderboardEntry[]>;
 
 // Scoring algorithms for different categories
 export const calculateUtopianScore = (data: AssessmentData): number => {
@@ -88,7 +94,7 @@ export const calculateMartianScore = (data: AssessmentData): number => {
   let score = 0;
   
   // Space-based location
-  if (data.location === 'Space station or space-traveling coommunity') {
+  if (data.location === 'Space station or space-traveling community') {
     score += 200;
   } else if (data.location === 'Planetary colony') {
     score += 150;
@@ -125,270 +131,158 @@ export const calculateMartianScore = (data: AssessmentData): number => {
   return Math.min(1000, score);
 };
 
-export const getLeaderboardEntries = async (): Promise<{
-  utopian: LeaderboardEntry[];
-  dystopian: LeaderboardEntry[];
-  martian: LeaderboardEntry[];
-}> => {
-  try {
-    // Fetch all saved nations with public profile information
-    const { data: nations, error } = await supabase
-      .from('saved_nations')
-      .select(`
-        *,
-        public_profiles!inner(username, display_name, is_leaderboard_visible)
-      `)
-      .eq('is_temporary', false)
-      .is('deleted_at', null)
-      .eq('public_profiles.is_leaderboard_visible', true)
-      .limit(100); // Limit for performance
+export type CandidateNation = Omit<LeaderboardEntry, 'score' | 'category'>;
 
-    if (error) {
-      console.error('Error fetching nations for leaderboard:', error);
-      return { utopian: [], dystopian: [], martian: [] };
-    }
+/** Scores on each board's own scale (each capped at 1000). */
+export function scoreAll(data: AssessmentData): Record<LeaderboardCategory, number> {
+  return {
+    utopian: calculateUtopianScore(data),
+    dystopian: calculateDystopianScore(data),
+    martian: calculateMartianScore(data),
+  };
+}
 
-    // Process nations with actual usernames
-    const allEntries: LeaderboardEntry[] = (nations || [])
-      .map(nation => {
-      const assessmentData = nation.assessment_data;
-      const profile = nation.public_profiles;
-      const username = profile?.display_name || profile?.username || 'Anonymous';
-      const utopianScore = calculateUtopianScore(assessmentData);
-      const dystopianScore = calculateDystopianScore(assessmentData);
-      const martianScore = calculateMartianScore(assessmentData);
-      
-      // Determine primary category based on highest score
-      let category: 'utopian' | 'dystopian' | 'martian' = 'utopian';
-      let score = utopianScore;
-      
-      if (dystopianScore > score) {
-        category = 'dystopian';
-        score = dystopianScore;
-      }
-      
-      if (martianScore > score) {
-        category = 'martian';
-        score = martianScore;
-      }
-
-      return {
-        id: nation.id,
-        name: nation.name,
-        username,
-        score,
-        assessmentData,
-        customPolicies: nation.custom_policies,
-        createdAt: new Date(nation.created_at),
-        category
-      };
-    });
-
-    // Filter nations for Mars Pioneers: include any non-Earth location with visible profiles
-    const marsEligibleNations = (nations || []).filter(nation => {
-      const location = nation.assessment_data.location;
-      return location && location !== 'Earth-based' && nation.public_profiles?.is_leaderboard_visible;
-    });
-
-    // Sort and get top entries for each category
-    const utopian = allEntries
-      .map(entry => ({ ...entry, score: calculateUtopianScore(entry.assessmentData) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
-
-    const dystopian = allEntries
-      .map(entry => ({ ...entry, score: calculateDystopianScore(entry.assessmentData) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
-
-    // Mars Pioneers: Include ALL non-Earth nations, sorted by Mars score
-    const martian = marsEligibleNations
-      .map(nation => {
-        const profile = nation.public_profiles;
-        const username = profile?.display_name || profile?.username || 'Anonymous';
-        return {
-          id: nation.id,
-          name: nation.name,
-          username,
-          score: calculateMartianScore(nation.assessment_data),
-          assessmentData: nation.assessment_data,
-          customPolicies: nation.custom_policies,
-          createdAt: new Date(nation.created_at),
-          category: 'martian' as const
-        };
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
-
-    return { utopian, dystopian, martian };
-  } catch (error) {
-    console.error('Error generating leaderboard:', error);
-    return { utopian: [], dystopian: [], martian: [] };
+/**
+ * Put each nation on exactly one board, then rank each board.
+ *
+ * Fixes three bugs in the old version:
+ *  - every nation was ranked on BOTH the utopian and the dystopian board, so
+ *    the same nation could be "#1 utopia" and "#1 dystopia" at once;
+ *  - the Mars board used a separate query path that ignored the category the
+ *    nation had just been assigned;
+ *  - Earth nations could win the Mars board on technology alone.
+ *
+ * Rule: off-world nations (planetary colony / space station) go to Mars
+ * Pioneers. Earth-bound and other nations go to whichever of Utopian or
+ * Dystopian they score higher on. Ties go to Utopian. Sort is by score, then
+ * name, so the order is stable.
+ */
+export function rankLeaderboards(nations: CandidateNation[], limit: number): Leaderboards {
+  const boards: Leaderboards = { utopian: [], dystopian: [], martian: [] };
+  const seen = new Set<string>();
+  for (const n of nations) {
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    const data = normalizeAssessment(n.assessmentData);
+    const scores = scoreAll(data);
+    let category: LeaderboardCategory;
+    if (isOffworld(data.location)) category = 'martian';
+    else category = scores.dystopian > scores.utopian ? 'dystopian' : 'utopian';
+    boards[category].push({ ...n, assessmentData: data, category, score: scores[category] });
   }
-};
-
-export const getExpandedLeaderboardEntries = async (): Promise<{
-  utopian: LeaderboardEntry[];
-  dystopian: LeaderboardEntry[];
-  martian: LeaderboardEntry[];
-}> => {
-  try {
-    // Fetch all saved nations with public profile information for expanded leaderboard
-    const { data: nations, error } = await supabase
-      .from('saved_nations')
-      .select(`
-        *,
-        public_profiles!inner(username, display_name, is_leaderboard_visible)
-      `)
-      .eq('is_temporary', false)
-      .is('deleted_at', null)
-      .eq('public_profiles.is_leaderboard_visible', true)
-      .limit(200); // Higher limit for expanded view
-
-    if (error) {
-      console.error('Error fetching nations for expanded leaderboard:', error);
-      return { utopian: [], dystopian: [], martian: [] };
-    }
-
-    // Process nations with actual usernames
-    const allEntries: LeaderboardEntry[] = (nations || [])
-      .map(nation => {
-      const assessmentData = nation.assessment_data;
-      const profile = nation.public_profiles;
-      const username = profile?.display_name || profile?.username || 'Anonymous';
-      const utopianScore = calculateUtopianScore(assessmentData);
-      const dystopianScore = calculateDystopianScore(assessmentData);
-      const martianScore = calculateMartianScore(assessmentData);
-      
-      // Determine primary category based on highest score
-      let category: 'utopian' | 'dystopian' | 'martian' = 'utopian';
-      let score = utopianScore;
-      
-      if (dystopianScore > score) {
-        category = 'dystopian';
-        score = dystopianScore;
-      }
-      
-      if (martianScore > score) {
-        category = 'martian';
-        score = martianScore;
-      }
-
-      return {
-        id: nation.id,
-        name: nation.name,
-        username,
-        score,
-        assessmentData,
-        customPolicies: nation.custom_policies,
-        createdAt: new Date(nation.created_at),
-        category
-      };
-    });
-
-    // Filter nations for Mars Pioneers: include any non-Earth location with visible profiles
-    const marsEligibleNations = (nations || []).filter(nation => {
-      const location = nation.assessment_data.location;
-      return location && location !== 'Earth-based' && nation.public_profiles?.is_leaderboard_visible;
-    });
-
-    // Sort and get top 30 entries for each category
-    const utopian = allEntries
-      .map(entry => ({ ...entry, score: calculateUtopianScore(entry.assessmentData) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 30);
-
-    const dystopian = allEntries
-      .map(entry => ({ ...entry, score: calculateDystopianScore(entry.assessmentData) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 30);
-
-    // Mars Pioneers: Include ALL non-Earth nations, sorted by Mars score, up to 30
-    const martian = marsEligibleNations
-      .map(nation => {
-        const profile = nation.public_profiles;
-        const username = profile?.display_name || profile?.username || 'Anonymous';
-        return {
-          id: nation.id,
-          name: nation.name,
-          username,
-          score: calculateMartianScore(nation.assessment_data),
-          assessmentData: nation.assessment_data,
-          customPolicies: nation.custom_policies,
-          createdAt: new Date(nation.created_at),
-          category: 'martian' as const
-        };
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 30);
-
-    return { utopian, dystopian, martian };
-  } catch (error) {
-    console.error('Error generating expanded leaderboard:', error);
-    return { utopian: [], dystopian: [], martian: [] };
+  for (const key of Object.keys(boards) as LeaderboardCategory[]) {
+    boards[key] = boards[key]
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+      .slice(0, limit);
   }
-};
+  return boards;
+}
 
-// Function to toggle leaderboard visibility for a nation
-export const toggleLeaderboardVisibility = async (nationId: string): Promise<boolean> => {
+const ARCHIVE_USER = 'Nationbuilder Archive';
+
+/** Built-in historical and archetype nations so the boards are never empty. */
+export function archiveNations(): CandidateNation[] {
+  const seenNames = new Set<string>();
+  const out: CandidateNation[] = [];
+  const add = (id: string, name: string, assessmentData: AssessmentData, customPolicies: any) => {
+    if (seenNames.has(name)) return;
+    seenNames.add(name);
+    out.push({ id, name, username: ARCHIVE_USER, assessmentData, customPolicies, createdAt: new Date(0), source: 'archive' });
+  };
+  TEMPLATE_NATIONS.forEach((t, i) => add(`archive-template-${i}`, t.name, t.assessmentData, t.customPolicies));
+  ARCHETYPE_NATIONS.forEach(a => add(`archive-${a.id}`, a.name, a.assessmentData, a.customPolicies));
+  Object.values(ARCHETYPE_TEMPLATES).forEach(a => add(`archive-tpl-${a.id}`, a.name, a.assessmentData, {}));
+  return out;
+}
+
+function deviceNations(): CandidateNation[] {
+  return localNations
+    .list()
+    .filter(n => n.onLeaderboard)
+    .map(n => ({
+      id: n.id,
+      name: n.name,
+      username: n.ownerName?.trim() || 'You (this device)',
+      assessmentData: n.assessmentData,
+      customPolicies: n.customPolicies,
+      createdAt: n.createdAt,
+      source: 'device' as const,
+    }));
+}
+
+/**
+ * Opted-in nations from the online board. Reads through a SECURITY DEFINER
+ * function (see migration 20261204000000_fix_leaderboards.sql) because row
+ * level security only lets a user read their OWN saved_nations rows: the old
+ * direct table query returned nothing for everyone else's nations, which is
+ * why the boards were empty even before the database went away.
+ */
+async function onlineNations(limit: number): Promise<CandidateNation[]> {
+  if (!isBackendConfigured || !supabase) return [];
   try {
-    const { data, error } = await supabase.rpc('toggle_leaderboard_visibility', {
-      p_nation_id: nationId
-    });
-
+    const { data, error } = await supabase.rpc('get_leaderboard_nations', { p_limit: limit });
     if (error) throw error;
-    return data;
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      username: row.username || 'Anonymous',
+      assessmentData: normalizeAssessment(row.assessment_data),
+      customPolicies: row.custom_policies || {},
+      createdAt: new Date(row.created_at),
+      source: 'online' as const,
+    }));
   } catch (error) {
-    console.error('Error toggling leaderboard visibility:', error);
-    return false;
+    console.warn('Online leaderboard unavailable; showing archive and device nations only.', error);
+    return [];
   }
-};
+}
 
-// Function to check if a nation is visible on leaderboard
-export const checkLeaderboardVisibility = async (nationId: string): Promise<boolean> => {
-  try {
-    const { data, error } = await supabase
-      .from('saved_nations')
-      .select(`
-        public_profiles!inner(is_leaderboard_visible)
-      `)
-      .eq('id', nationId)
-      .single();
+export async function getLeaderboards(limit = 5): Promise<Leaderboards> {
+  const online = await onlineNations(500);
+  return rankLeaderboards([...online, ...deviceNations(), ...archiveNations()], limit);
+}
 
-    if (error) return false;
-    return data?.public_profiles?.is_leaderboard_visible || false;
-  } catch (error) {
-    console.error('Error checking leaderboard visibility:', error);
-    return false;
+/** Kept for existing callers. */
+export const getLeaderboardEntries = () => getLeaderboards(5);
+export const getExpandedLeaderboardEntries = () => getLeaderboards(30);
+
+/** Where each of the given nations currently sits on the boards (top 30). */
+export async function getPositions(nationIds: string[]): Promise<Array<{ id: string; category: LeaderboardCategory; rank: number; score: number }>> {
+  const boards = await getLeaderboards(30);
+  const wanted = new Set(nationIds);
+  const out: Array<{ id: string; category: LeaderboardCategory; rank: number; score: number }> = [];
+  for (const category of Object.keys(boards) as LeaderboardCategory[]) {
+    boards[category].forEach((e, i) => {
+      if (wanted.has(e.id)) out.push({ id: e.id, category, rank: i + 1, score: e.score });
+    });
   }
-};
+  return out;
+}
 
 export const getNationById = async (nationId: string): Promise<SavedNation | null> => {
-  try {
-    const { data, error } = await supabase
-      .from('saved_nations')
-      .select('*')
-      .eq('id', nationId)
-      .eq('is_temporary', false)
-      .is('deleted_at', null)
-      .single();
-
-    if (error || !data) return null;
-
+  const archived = archiveNations().find(n => n.id === nationId);
+  if (archived) {
     return {
-      id: data.id,
-      name: data.name,
-      userId: data.user_id,
-      sessionId: data.session_id,
-      assessmentData: data.assessment_data,
-      customPolicies: data.custom_policies,
-      isTemporary: data.is_temporary,
-      createdAt: new Date(data.created_at),
-      updatedAt: new Date(data.updated_at),
-      expiresAt: data.expires_at ? new Date(data.expires_at) : null,
-      deletedAt: data.deleted_at ? new Date(data.deleted_at) : null,
-      isPublic: data.is_public,
-      shareToken: data.share_token
+      id: archived.id,
+      name: archived.name,
+      assessmentData: normalizeAssessment(archived.assessmentData),
+      customPolicies: archived.customPolicies,
+      createdAt: archived.createdAt,
+    };
+  }
+  const local = localNations.get(nationId);
+  if (local) return local;
+  if (!isBackendConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc('get_leaderboard_nation', { p_nation_id: nationId });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      assessmentData: normalizeAssessment(row.assessment_data),
+      customPolicies: row.custom_policies || {},
+      createdAt: new Date(row.created_at),
     };
   } catch (error) {
     console.error('Error fetching nation by ID:', error);

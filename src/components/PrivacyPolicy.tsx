@@ -1,5 +1,4 @@
-import React from 'react';
-import { Shield, ArrowLeft, ExternalLink, Eye, Database, Globe, Lock } from 'lucide-react';
+import { Shield, ArrowLeft, ExternalLink, Eye, Database, Globe } from 'lucide-react';
 
 interface PrivacyPolicyProps {
   onBack: () => void;

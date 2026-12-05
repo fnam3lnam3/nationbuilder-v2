@@ -85,7 +85,7 @@ export const ARCHETYPE_TEMPLATES: Record<string, ArchetypeTemplate> = {
       religiousDiversity: 2,
       educationLevel: 6,
       technologyLevel: 8,
-      location: 'Space station or space-traveling coommunity',
+      location: 'Space station or space-traveling community',
       environmentalChallenges: ['High radiation', 'harsh climate', 'Limited space', 'Air quality issues', 'Water scarcity', 'Food insecurity'],
       economicModel: 'Colonialism',
       politicalStructure: 'Constitutional monarchy',

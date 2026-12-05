@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   User, 
   Crown, 
   Shield, 
   Eye, 
-  EyeOff, 
   Lock, 
   Unlock, 
   Download, 
@@ -15,17 +14,16 @@ import {
   Calendar,
   X,
   CreditCard,
-  AlertTriangle
+  AlertTriangle,
+  HelpCircle,
+  ExternalLink
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import SavedNations from './SavedNations';
 import { SavedNation } from '../types';
 import { analytics } from '../utils/analytics';
+import { getPositions } from '../utils/leaderboard';
+import { requireSupabase } from '../lib/supabase';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
 
 interface UserProfileProps {
   user: any;
@@ -37,6 +35,9 @@ interface UserProfileProps {
   onLogout: () => void;
   onShowSubscriptionPlans: () => void;
   onBack: () => void;
+  maxNations?: number;
+  storageMode?: 'cloud' | 'device';
+  onToggleLeaderboard?: (nation: SavedNation, visible: boolean) => Promise<boolean>;
 }
 
 interface PrivacySettings {
@@ -51,7 +52,7 @@ interface PrivacySettings {
 interface LeaderboardEntry {
   nationId: string;
   nationName: string;
-  category: 'Utopia' | 'Dystopia' | 'Mars Colony';
+  category: string;
   rank: number;
   duration: string;
 }
@@ -65,7 +66,10 @@ export default function UserProfile({
   onEdit, 
   onLogout,
   onShowSubscriptionPlans,
-  onBack 
+  onBack,
+  maxNations,
+  storageMode,
+  onToggleLeaderboard
 }: UserProfileProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'nations' | 'settings'>('overview');
   const [privacySettings, setPrivacySettings] = useState<PrivacySettings>({
@@ -117,17 +121,26 @@ export default function UserProfile({
   }, [savedNations]);
 
   const loadLeaderboardData = async () => {
-    // Mock leaderboard data - in real app would query actual leaderboard positions
-    const mockEntries: LeaderboardEntry[] = [
-      {
-        nationId: savedNations[0]?.id || '',
-        nationName: savedNations[0]?.name || 'Sample Nation',
-        category: 'Utopia',
-        rank: 15,
-        duration: '2 weeks'
-      }
-    ];
-    setLeaderboardEntries(mockEntries.filter(entry => entry.nationId));
+    // Real positions (this used to be a hard-coded "rank #15 for 2 weeks").
+    const onBoard = savedNations.filter(n => n.onLeaderboard);
+    if (onBoard.length === 0) {
+      setLeaderboardEntries([]);
+      return;
+    }
+    const labels = { utopian: 'Utopia', dystopian: 'Dystopia', martian: 'Mars' } as const;
+    const positions = await getPositions(onBoard.map(n => n.id));
+    setLeaderboardEntries(
+      onBoard.map(n => {
+        const p = positions.find(x => x.id === n.id);
+        return {
+          nationId: n.id,
+          nationName: n.name,
+          category: p ? labels[p.category] : '—',
+          rank: p ? p.rank : 0,
+          duration: n.updatedAt ? `since ${new Date(n.updatedAt).toLocaleDateString()}` : '',
+        };
+      })
+    );
   };
 
   const loadSharedNations = () => {
@@ -214,7 +227,7 @@ Data Source: Nationbuilder Analytics System`;
   const handleCancelSubscription = async () => {
     setCancelling(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await requireSupabase().auth.getSession();
       
       if (!session) {
         throw new Error('No active session');
@@ -353,7 +366,7 @@ Data Source: Nationbuilder Analytics System`;
                     <span className="text-gray-700">Username:</span>
                     <span className="font-medium">{user.username}</span>
                   </div>
-                  <Eye className="h-4 w-4 text-blue-600" title="Always public" />
+                  <span title="Always public"><Eye className="h-4 w-4 text-blue-600" aria-label="Always public" /></span>
                 </div>
 
                 <div className="flex items-center justify-between">
@@ -473,7 +486,7 @@ Data Source: Nationbuilder Analytics System`;
                           <th className="text-left py-2">Nation</th>
                           <th className="text-left py-2">Category</th>
                           <th className="text-left py-2">Rank</th>
-                          <th className="text-left py-2">Duration</th>
+                          <th className="text-left py-2">Listed</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -481,7 +494,7 @@ Data Source: Nationbuilder Analytics System`;
                           <tr key={entry.nationId} className="border-b border-gray-100">
                             <td className="py-2 font-medium">{entry.nationName}</td>
                             <td className="py-2">{entry.category}</td>
-                            <td className="py-2">#{entry.rank}</td>
+                            <td className="py-2">{entry.rank > 0 ? `#${entry.rank}` : 'Outside top 30'}</td>
                             <td className="py-2">{entry.duration}</td>
                           </tr>
                         ))}
@@ -503,6 +516,11 @@ Data Source: Nationbuilder Analytics System`;
               onLoad={onLoad}
               onDelete={handleDeleteWithConfirm}
               onEdit={onEdit}
+              user={user}
+              subscription={subscription}
+              maxNations={maxNations}
+              storageMode={storageMode}
+              onToggleLeaderboard={onToggleLeaderboard}
             />
           </div>
         )}

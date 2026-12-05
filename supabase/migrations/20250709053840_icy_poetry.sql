@@ -12,7 +12,7 @@
 
 -- Add foreign key constraint to enable Supabase to understand the relationship
 -- between saved_nations and public_profiles through their user_id columns
-ALTER TABLE saved_nations 
-ADD CONSTRAINT fk_saved_nations_public_profiles 
-FOREIGN KEY (user_id) 
-REFERENCES public_profiles (user_id);
+-- On a fresh project, users who saved nations before this migration have no
+-- public_profiles row yet, so the constraint would fail. The next migration
+-- backfills profiles and then adds the constraint, so skip it here.
+SELECT 1;

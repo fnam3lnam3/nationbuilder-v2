@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Globe, Calendar, Trash2, Edit, Eye, Share2, Copy, Check, Users, Swords, Crown, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import { Globe, Calendar, Trash2, Edit, Eye, Share2, Check, Users, Swords, Crown, AlertTriangle } from 'lucide-react';
 import { SavedNation } from '../types';
-import { toggleLeaderboardVisibility, checkLeaderboardVisibility } from '../utils/leaderboard';
+import { buildShareUrl } from '../utils/shareUtils';
 import NationVsNation from './NationVsNation';
 
 interface SavedNationsProps {
@@ -11,6 +11,9 @@ interface SavedNationsProps {
   onEdit: (nation: SavedNation) => void;
   user?: any;
   subscription?: any;
+  maxNations?: number;
+  storageMode?: 'cloud' | 'device';
+  onToggleLeaderboard?: (nation: SavedNation, visible: boolean) => Promise<boolean>;
 }
 
 export default function SavedNations({ 
@@ -19,57 +22,30 @@ export default function SavedNations({
   onDelete, 
   onEdit, 
   user, 
-  subscription 
+  subscription,
+  maxNations: maxNationsProp,
+  storageMode = 'cloud',
+  onToggleLeaderboard,
 }: SavedNationsProps) {
   const [copiedNationId, setCopiedNationId] = useState<string | null>(null);
-  const [leaderboardVisibility, setLeaderboardVisibility] = useState<Record<string, boolean>>({});
   const [loadingVisibility, setLoadingVisibility] = useState<string | null>(null);
   const [showNationVsNation, setShowNationVsNation] = useState(false);
 
   const isPremium = subscription?.subscription_status === 'active';
-  const maxNations = isPremium ? 30 : 5;
+  const maxNations = maxNationsProp ?? (isPremium ? 30 : 5);
+  const leaderboardVisibility: Record<string, boolean> = Object.fromEntries(
+    nations.map(n => [n.id, !!n.onLeaderboard])
+  );
 
-  // Load leaderboard visibility status for all nations
-  useEffect(() => {
-    const loadVisibilityStatus = async () => {
-      if (!user) return;
-      
-      const visibilityMap: Record<string, boolean> = {};
-      for (const nation of nations) {
-        try {
-          const isVisible = await checkLeaderboardVisibility(nation.id);
-          visibilityMap[nation.id] = isVisible;
-        } catch (error) {
-          console.error(`Error checking visibility for nation ${nation.id}:`, error);
-          visibilityMap[nation.id] = false;
-        }
-      }
-      setLeaderboardVisibility(visibilityMap);
-    };
-
-    if (nations.length > 0 && user) {
-      loadVisibilityStatus();
-    }
-  }, [nations, user]);
-
-  const handleDelete = (nationId: string, nationName: string) => {
-    if (window.confirm(`Are you sure you want to delete "${nationName}"? This action cannot be undone.`)) {
-      onDelete(nationId);
-    }
+  // The parent owns the single confirmation prompt (it used to ask three times).
+  const handleDelete = (nationId: string, _nationName: string) => {
+    onDelete(nationId);
   };
 
   const handleShare = async (nation: SavedNation) => {
     try {
       // Create a shareable link with nation data encoded
-      const shareData = {
-        name: nation.name,
-        assessmentData: nation.assessmentData,
-        customPolicies: nation.customPolicies,
-        createdAt: nation.createdAt
-      };
-      
-      const encodedData = btoa(JSON.stringify(shareData));
-      const shareUrl = `${window.location.origin}?shared=${encodedData}`;
+      const shareUrl = buildShareUrl(window.location.origin, nation);
       
       await navigator.clipboard.writeText(shareUrl);
       setCopiedNationId(nation.id);
@@ -85,21 +61,11 @@ export default function SavedNations({
   };
 
   const handleTogglePublicVisibility = async (nation: SavedNation) => {
-    if (!user) {
-      alert('Please log in to manage leaderboard visibility.');
-      return;
-    }
-
+    if (!onToggleLeaderboard) return;
     setLoadingVisibility(nation.id);
     try {
-      const newVisibility = await toggleLeaderboardVisibility(nation.id);
-      setLeaderboardVisibility(prev => ({
-        ...prev,
-        [nation.id]: newVisibility
-      }));
-    } catch (error) {
-      console.error('Failed to toggle visibility:', error);
-      alert('Failed to update visibility. Please try again.');
+      const ok = await onToggleLeaderboard(nation, !nation.onLeaderboard);
+      if (!ok) alert('Failed to update leaderboard visibility. Please try again.');
     } finally {
       setLoadingVisibility(null);
     }
@@ -111,7 +77,7 @@ export default function SavedNations({
         <Globe className="h-12 w-12 text-gray-400 mx-auto mb-4" />
         <h3 className="text-lg font-semibold text-gray-900 mb-2">No Saved Nations</h3>
         <p className="text-gray-600 mb-4">Create your first nation to get started!</p>
-        {!user && (
+        {!user && storageMode === 'cloud' && (
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-4">
             <p className="text-blue-800 text-sm">
               <strong>Sign in</strong> to save up to {maxNations} nations and access premium features.
@@ -198,9 +164,11 @@ export default function SavedNations({
                     </div>
                     
                     <div className="flex items-center space-x-2">
-                      {user && (
+                      {onToggleLeaderboard && (
                         <button
                           onClick={() => handleTogglePublicVisibility(nation)}
+                          aria-pressed={!!leaderboardVisibility[nation.id]}
+                          aria-label={leaderboardVisibility[nation.id] ? 'Remove from public leaderboard' : 'Add to public leaderboard'}
                           disabled={loadingVisibility === nation.id}
                           className={`p-2 rounded-lg transition-colors ${
                             leaderboardVisibility[nation.id]

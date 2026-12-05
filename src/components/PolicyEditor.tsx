@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Edit3, Save, X, FileText, DollarSign, Scale, Leaf } from 'lucide-react';
 
 interface PolicyEditorProps {

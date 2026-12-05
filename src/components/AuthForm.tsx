@@ -1,11 +1,7 @@
 import React, { useState } from 'react';
 import { User, Mail, Lock, Eye, EyeOff } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
+import { requireSupabase } from '../lib/supabase';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
 
 interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -34,7 +30,7 @@ export default function AuthForm({ mode, onLogin, onToggleMode, onClose }: AuthF
 
     try {
       if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await requireSupabase().auth.signUp({
           email: formData.email,
           password: formData.password,
           options: {
@@ -54,7 +50,7 @@ export default function AuthForm({ mode, onLogin, onToggleMode, onClose }: AuthF
           onLogin(data.user);
         }
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await requireSupabase().auth.signInWithPassword({
           email: formData.email,
           password: formData.password
         });

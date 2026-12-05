@@ -1,10 +1,8 @@
 import { useState, useEffect } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { supabase, isBackendConfigured } from '../lib/supabase';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
+// All session calls are no-ops when no online backend is configured.
+
 
 export interface SessionManager {
   sessionId: string;
@@ -32,6 +30,7 @@ export function useSessionManager(): SessionManager {
     assessmentData: any, 
     customPolicies: any = {}
   ): Promise<string> => {
+    if (!isBackendConfigured || !supabase) return '';
     try {
       const { data, error } = await supabase.rpc('create_temporary_nation', {
         p_session_id: sessionId,
@@ -49,6 +48,7 @@ export function useSessionManager(): SessionManager {
   };
 
   const linkToUser = async (userId: string): Promise<boolean> => {
+    if (!isBackendConfigured || !supabase) return false;
     try {
       const { data, error } = await supabase.rpc('link_temporary_nation_to_user', {
         p_session_id: sessionId,
@@ -64,6 +64,7 @@ export function useSessionManager(): SessionManager {
   };
 
   const getTemporaryNations = async (): Promise<any[]> => {
+    if (!isBackendConfigured || !supabase) return [];
     try {
       const { data, error } = await supabase
         .from('saved_nations')
@@ -82,6 +83,7 @@ export function useSessionManager(): SessionManager {
   };
 
   const deleteTemporaryNation = async (nationId: string): Promise<boolean> => {
+    if (!isBackendConfigured || !supabase) return false;
     try {
       const { error } = await supabase
         .from('saved_nations')
