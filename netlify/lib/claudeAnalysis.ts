@@ -18,7 +18,14 @@ import type { Citation } from '../../src/analysis/treatyCheck';
  */
 
 export const MODEL = 'claude-sonnet-5-5';
-export const EFFORT = 'medium' as const;
+export const EFFORT = 'low' as const;
+
+// Netlify stops a synchronous function at about 30 s. The whole request
+// (analysis plus treaty review) must finish inside TOTAL_BUDGET_MS; the
+// analysis call gets at most ANALYSIS_TIMEOUT_MS of it. On a timeout the
+// visitor gets the offline match, and unreviewed treaties are withheld.
+export const TOTAL_BUDGET_MS = 25_000;
+export const ANALYSIS_TIMEOUT_MS = 19_000;
 
 // ---------- request validation ----------
 
@@ -151,7 +158,8 @@ How to work:
 - You may choose any society in history, not only the reference records provided. The records and the offline matcher's picks are a starting point; overrule them when a better match exists.
 - "offworld" is the same design moved to Mars. No society has governed itself on another planet, so pick the closest historical analogue: isolated, supply-dependent, hostile-environment settlements (colonial outposts, chartered-company posts, polar stations, orbital stations). Say what the analogue suggests about how the design would fare.
 - Similarity is your honest 0–1 estimate. Use below 0.5 when nothing fits well.
-- Give two runners-up for each match.
+- Give two runners-up for each match, briefly: one sentence of reasoning and empty parallels and differences.
+- Keep each main match's reasoning to 2–3 sentences and its parallels and differences to at most 3 items each. Keep the summary to one short paragraph.
 - Be accurate. Use widely accepted dates and characterisations. If you are unsure of a fact, leave it out rather than guess. Do not invent laws, documents or treaties.
 - If you mention any treaty or international agreement (for example in the Mars analysis), list each one in treatiesCited with its exact name and signing year. Every citation is checked independently; ones that cannot be verified are removed from what the user sees.
 - Plain English, no jargon without a short gloss. Neutral tone about contested regimes.`;
@@ -207,7 +215,7 @@ export function buildUserMessage(input: AssessmentData, nationName?: string): st
 
 /** The subset of the SDK the analysis needs; tests pass a fake. */
 export interface MessagesClient {
-  beta: { messages: { create: (body: any) => Promise<any> } };
+  beta: { messages: { create: (body: any, options?: { timeout?: number; maxRetries?: number }) => Promise<any> } };
 }
 
 export class AnalysisError extends Error {
@@ -239,8 +247,9 @@ export async function analyseWithClaude(
       output_config: { effort: EFFORT, format: { type: 'json_schema', schema: OUTPUT_JSON_SCHEMA } },
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: buildUserMessage(input, nationName) }],
-    });
+    }, { timeout: ANALYSIS_TIMEOUT_MS, maxRetries: 0 });
   } catch (err) {
+    if (err instanceof Anthropic.APIConnectionTimeoutError) throw new AnalysisError('The analysis took too long.', 504, 'timeout');
     if (err instanceof Anthropic.RateLimitError) throw new AnalysisError('The analysis service is busy. Try again shortly.', 429, 'rate_limited');
     if (err instanceof Anthropic.AuthenticationError) throw new AnalysisError('Analysis service is misconfigured.', 503, 'auth');
     if (err instanceof Anthropic.APIError) {

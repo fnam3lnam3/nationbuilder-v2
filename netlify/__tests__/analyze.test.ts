@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
 import { makeHandler, sameOrigin, config } from '../functions/analyze';
-import { analyseWithClaude, MODEL, OUTPUT_JSON_SCHEMA, buildUserMessage, AnalysisError } from '../lib/claudeAnalysis';
+import { analyseWithClaude, MODEL, OUTPUT_JSON_SCHEMA, buildUserMessage, AnalysisError, ANALYSIS_TIMEOUT_MS } from '../lib/claudeAnalysis';
+import { makeClaudeReviewer } from '../lib/treatyRedTeam';
 import { normalizeAssessment } from '../../src/utils/normalizeAssessment';
 
 const match = (civ: string) => ({
@@ -29,12 +30,12 @@ const ok = (out: unknown, extra: Record<string, unknown> = {}) => ({
 const design = normalizeAssessment({ politicalStructure: 'Direct democracy', economicModel: 'Free market' });
 
 describe('analyseWithClaude (mocked client, no network)', () => {
-  it('sends latest Sonnet, medium effort, structured output and fallbacks', async () => {
+  it('sends latest Sonnet, low effort, structured output and fallbacks', async () => {
     const { client, create } = fakeClient(ok(goodOutput));
     await analyseWithClaude(client, design, 'Testland');
     const body = create.mock.calls[0][0];
     expect(body.model).toBe('claude-sonnet-5-5');
-    expect(body.output_config.effort).toBe('medium');
+    expect(body.output_config.effort).toBe('low');
     expect(body.output_config.format).toEqual({ type: 'json_schema', schema: OUTPUT_JSON_SCHEMA });
     expect(body.fallbacks).toBe('default');
     expect(body.betas).toContain('server-side-fallback-2026-07-01');
@@ -64,6 +65,25 @@ describe('analyseWithClaude (mocked client, no network)', () => {
   it('turns SDK errors into typed analysis errors', async () => {
     const err = new Anthropic.RateLimitError(429, { type: 'error' }, 'slow down', new Headers());
     await expect(analyseWithClaude(fakeClient(err).client, design)).rejects.toBeInstanceOf(AnalysisError);
+  });
+
+  it('caps the analysis call in time and reports a timeout', async () => {
+    const { client, create } = fakeClient(ok(goodOutput));
+    await analyseWithClaude(client, design);
+    expect(create.mock.calls[0][1]).toEqual({ timeout: ANALYSIS_TIMEOUT_MS, maxRetries: 0 });
+    const timeout = new Anthropic.APIConnectionTimeoutError();
+    await expect(analyseWithClaude(fakeClient(timeout).client, design)).rejects.toMatchObject({ code: 'timeout' });
+  });
+
+  it('skips the treaty review when the deadline is too close (fail closed)', async () => {
+    const { client, create } = fakeClient(ok({ verdicts: [] }));
+    const review = makeClaudeReviewer(client, Date.now() + 1000);
+    await expect(review([{ name: 'Outer Space Treaty', year: 1967 }])).rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
+    const roomy = makeClaudeReviewer(client, Date.now() + 20_000);
+    await roomy([{ name: 'Outer Space Treaty', year: 1967 }]);
+    expect(create.mock.calls[0][1].timeout).toBeGreaterThan(15_000);
+    expect(create.mock.calls[0][1].maxRetries).toBe(0);
   });
 
   it('includes the design, reference records and Mars variant in the prompt', () => {

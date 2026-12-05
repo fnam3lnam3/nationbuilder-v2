@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Config } from '@netlify/functions';
-import { RequestSchema, analyseWithClaude, AnalysisError, MessagesClient } from '../lib/claudeAnalysis';
+import { RequestSchema, analyseWithClaude, AnalysisError, MessagesClient, TOTAL_BUDGET_MS } from '../lib/claudeAnalysis';
 import { matchHistorical } from '../../src/analysis/historicalMatch';
 import { redTeamAnalysis, Reviewer } from '../../src/analysis/treatyCheck';
 import { makeClaudeReviewer } from '../lib/treatyRedTeam';
@@ -39,9 +39,10 @@ export function sameOrigin(req: Request): boolean {
 
 export function makeHandler(
   getClient: () => MessagesClient | null,
-  getReviewer: (client: MessagesClient) => Reviewer = makeClaudeReviewer,
+  getReviewer: (client: MessagesClient, deadline: number) => Reviewer = makeClaudeReviewer,
 ) {
   return async (req: Request): Promise<Response> => {
+    const deadline = Date.now() + TOTAL_BUDGET_MS;
     if (req.method !== 'POST') return json(405, { error: 'POST only' });
     if (!sameOrigin(req)) return json(403, { error: 'Forbidden' });
     const raw = await req.text();
@@ -63,7 +64,7 @@ export function makeHandler(
     try {
       const { citations, ...analysis } = await analyseWithClaude(client, assessment, parsed.data.nationName);
       // Every treaty is verified before it leaves the server.
-      return json(200, await redTeamAnalysis(analysis, citations, getReviewer(client)));
+      return json(200, await redTeamAnalysis(analysis, citations, getReviewer(client, deadline)));
     } catch (err) {
       const fallback = await redTeamAnalysis(matchHistorical(assessment));
       const reason = err instanceof AnalysisError ? err.code : 'error';

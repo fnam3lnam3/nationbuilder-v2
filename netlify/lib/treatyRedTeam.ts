@@ -43,15 +43,25 @@ const VERDICT_SCHEMA = {
   },
 };
 
-export function makeClaudeReviewer(client: MessagesClient): Reviewer {
+/** Below this much time left, skip the review: unreviewed citations are withheld. */
+export const MIN_REVIEW_MS = 3_000;
+
+/**
+ * deadline is an absolute Date.now() timestamp. If too little time is left,
+ * the reviewer throws, and redTeamAnalysis treats every unknown citation as
+ * unconfirmed (fail closed).
+ */
+export function makeClaudeReviewer(client: MessagesClient, deadline = Infinity): Reviewer {
   return async (items: Citation[]): Promise<ReviewVerdict[]> => {
     if (!items.length) return [];
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_REVIEW_MS) throw new Error('no time left for treaty review');
     const response = await client.beta.messages.create({
       model: REVIEW_MODEL,
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: VERDICT_SCHEMA } },
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: VERDICT_SCHEMA } },
       system: REVIEW_SYSTEM,
       messages: [
         {
@@ -59,7 +69,7 @@ export function makeClaudeReviewer(client: MessagesClient): Reviewer {
           content: `<citations>\n${JSON.stringify(items.map((c, index) => ({ index, ...c })), null, 1)}\n</citations>\nReturn one verdict per citation.`,
         },
       ],
-    });
+    }, { timeout: Number.isFinite(remaining) ? remaining : undefined, maxRetries: 0 });
     if (response?.stop_reason !== 'end_turn') return []; // refusal, truncation: treat as no confirmation
     const text = (response.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     try {
