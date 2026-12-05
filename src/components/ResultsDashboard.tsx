@@ -6,6 +6,7 @@ import { AssessmentData, User, ResultsData } from '../types';
 import { withResolvedChoices, resolveChoices } from '../utils/resolveChoices';
 import { analyseStability } from '../model/stability';
 import SurvivalPanel from './SurvivalPanel';
+import HistoricalAnalysisCard from './HistoricalAnalysisCard';
 
 interface ResultsDashboardProps {
   assessmentData: AssessmentData;
@@ -711,6 +712,8 @@ export default function ResultsDashboard({
             </div>
 
             <SurvivalPanel result={stability} />
+
+            <HistoricalAnalysisCard assessment={assessmentData} />
 
             {/* 4-Quadrant Chart */}
             <QuadrantChart metrics={results.metrics} />
