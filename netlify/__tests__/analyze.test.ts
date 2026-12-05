@@ -1,0 +1,106 @@
+import { describe, it, expect, vi } from 'vitest';
+import Anthropic from '@anthropic-ai/sdk';
+import { makeHandler } from '../functions/analyze';
+import { analyseWithClaude, MODEL, OUTPUT_JSON_SCHEMA, buildUserMessage, AnalysisError } from '../lib/claudeAnalysis';
+import { normalizeAssessment } from '../../src/utils/normalizeAssessment';
+
+const match = (civ: string) => ({
+  civilization: civ,
+  period: '1–2',
+  system: `${civ} system`,
+  similarity: 0.8,
+  reasoning: `Because of your inputs, ${civ}.`,
+  parallels: ['a'],
+  differences: ['b'],
+});
+const set = (g: string, e: string) => ({ government: match(g), economy: match(e), runnersUp: { government: [match('R1')], economy: [match('R2')] } });
+const goodOutput = { asDesigned: set('Athens', 'Venice'), offworld: set('Plymouth Colony', 'Jamestown colony'), summary: 'S', caveats: ['C'] };
+
+const fakeClient = (resp: any) => {
+  const create = vi.fn().mockImplementation(async () => (resp instanceof Error ? Promise.reject(resp) : resp));
+  return { client: { beta: { messages: { create } } }, create };
+};
+const ok = (out: unknown, extra: Record<string, unknown> = {}) => ({
+  model: MODEL,
+  stop_reason: 'end_turn',
+  content: [{ type: 'text', text: JSON.stringify(out) }],
+  ...extra,
+});
+const design = normalizeAssessment({ politicalStructure: 'Direct democracy', economicModel: 'Free market' });
+
+describe('analyseWithClaude (mocked client, no network)', () => {
+  it('sends latest Sonnet, medium effort, structured output and fallbacks', async () => {
+    const { client, create } = fakeClient(ok(goodOutput));
+    await analyseWithClaude(client, design, 'Testland');
+    const body = create.mock.calls[0][0];
+    expect(body.model).toBe('claude-sonnet-5-5');
+    expect(body.output_config.effort).toBe('medium');
+    expect(body.output_config.format).toEqual({ type: 'json_schema', schema: OUTPUT_JSON_SCHEMA });
+    expect(body.fallbacks).toBe('default');
+    expect(body.betas).toContain('server-side-fallback-2026-07-01');
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0].role).toBe('user'); // no assistant prefill
+    expect(body.messages[0].content).toContain('Testland');
+    expect(body.system).toMatch(/Mars/);
+  });
+
+  it('maps the reply into the shared shape and clamps similarity', async () => {
+    const out = structuredClone(goodOutput);
+    out.asDesigned.government.similarity = 1.7;
+    const { client } = fakeClient(ok(out));
+    const a = await analyseWithClaude(client, design);
+    expect(a.source).toBe('claude');
+    expect(a.asDesigned.government.similarity).toBe(1);
+    expect(a.asDesigned.government.id).toBe('athens');
+    expect(a.offworld.government.civilization).toBe('Plymouth Colony');
+  });
+
+  it('rejects refusals, truncation and malformed output', async () => {
+    await expect(analyseWithClaude(fakeClient(ok(goodOutput, { stop_reason: 'refusal' })).client, design)).rejects.toMatchObject({ code: 'refusal' });
+    await expect(analyseWithClaude(fakeClient(ok(goodOutput, { stop_reason: 'max_tokens' })).client, design)).rejects.toMatchObject({ code: 'truncated' });
+    await expect(analyseWithClaude(fakeClient(ok({ nope: 1 })).client, design)).rejects.toMatchObject({ code: 'bad_output' });
+  });
+
+  it('turns SDK errors into typed analysis errors', async () => {
+    const err = new Anthropic.RateLimitError(429, { type: 'error' }, 'slow down', new Headers());
+    await expect(analyseWithClaude(fakeClient(err).client, design)).rejects.toBeInstanceOf(AnalysisError);
+  });
+
+  it('includes the design, reference records and Mars variant in the prompt', () => {
+    const msg = buildUserMessage(design, 'N');
+    expect(msg).toContain('<nation_design>');
+    expect(msg).toContain('<reference_records>');
+    expect(msg).toContain('Planetary colony');
+    expect(msg).toContain('Republic of Venice');
+  });
+});
+
+describe('POST /api/analyze handler', () => {
+  const post = (body: unknown) => new Request('http://x/api/analyze', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+  it('uses the offline matcher when no API key is configured', async () => {
+    const res = await makeHandler(() => null)(post({ assessment: design }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe('offline');
+  });
+
+  it('returns the Claude analysis when configured', async () => {
+    const res = await makeHandler(() => fakeClient(ok(goodOutput)).client)(post({ nationName: 'N', assessment: design }));
+    expect((await res.json()).source).toBe('claude');
+  });
+
+  it('degrades to offline with a caveat when Claude fails', async () => {
+    const res = await makeHandler(() => fakeClient(ok(goodOutput, { stop_reason: 'refusal' })).client)(post({ assessment: design }));
+    const data = await res.json();
+    expect(data.source).toBe('offline');
+    expect(data.caveats[0]).toMatch(/refusal/);
+  });
+
+  it('validates method, size and shape', async () => {
+    const h = makeHandler(() => null);
+    expect((await h(new Request('http://x', { method: 'GET' }))).status).toBe(405);
+    expect((await h(post('{bad'))).status).toBe(400);
+    expect((await h(post({ assessment: { population: 'lots' } }))).status).toBe(400);
+    expect((await h(post('x'.repeat(40_000)))).status).toBe(413);
+  });
+});
