@@ -530,45 +530,52 @@ export default function ResultsDashboard({
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white shadow-sm border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center space-x-4">
+      {/* Header: title row, then actions that wrap on small screens (the old
+          single row of four buttons forced phones to render at double width). */}
+      <header className="border-b border-gray-200 bg-white shadow-sm">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-2">
               <button
                 onClick={onBack}
-                className="flex items-center space-x-2 text-gray-600 hover:text-gray-800 transition-colors"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-800"
               >
                 <ChevronLeft className="h-5 w-5" />
                 <span>Back</span>
               </button>
-              <h1 className="text-xl font-bold text-gray-900">Nation Analysis Results</h1>
+              <h1 className="truncate text-lg font-bold text-gray-900 sm:text-xl">Nation Analysis Results</h1>
             </div>
-            <div className="flex items-center space-x-3">
-              <button
-                onClick={() => setShowPolicyEditor(true)}
-                className="flex items-center space-x-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition-colors"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>Customize Policies</span>
-              </button>
-              <button
-                onClick={handleDownloadConstitution}
-                className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
-              >
-                <Download className="h-4 w-4" />
-                <span>Download Constitution</span>
-              </button>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
               <button
                 onClick={() => onSaveNation('My Nation')}
-                className="flex items-center space-x-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-green-700"
               >
                 {user || canSaveWithoutLogin ? <Save className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
                 <span>{user || canSaveWithoutLogin ? (isExistingNation ? 'Update Nation' : 'Save Nation') : 'Login to Save'}</span>
               </button>
               <button
+                onClick={handleDownloadConstitution}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              >
+                <Download className="h-4 w-4" />
+                <span>
+                  <span className="sm:hidden">Constitution</span>
+                  <span className="hidden sm:inline">Download Constitution</span>
+                </span>
+              </button>
+              <button
+                onClick={() => setShowPolicyEditor(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-purple-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-700"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>
+                  <span className="sm:hidden">Policies</span>
+                  <span className="hidden sm:inline">Customize Policies</span>
+                </span>
+              </button>
+              <button
                 onClick={onStartNew}
-                className="flex items-center space-x-2 bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
               >
                 <RefreshCw className="h-4 w-4" />
                 <span>New Analysis</span>
@@ -578,25 +585,27 @@ export default function ResultsDashboard({
         </div>
       </header>
 
-      {/* Navigation Tabs */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-6">
+      {/* Navigation Tabs: full-width, thumb-sized, scroll if needed */}
+      <div className="sticky top-0 z-10 border-b border-gray-200 bg-white">
+        <div className="mx-auto max-w-7xl px-2 sm:px-6 lg:px-8">
+          <nav className="flex overflow-x-auto" role="tablist" aria-label="Results sections">
             {[
               { id: 'overview', label: 'Overview', icon: BarChart3 },
-              { id: 'analysis', label: 'Detailed Analysis', icon: TrendingUp },
+              { id: 'analysis', label: 'Analysis', icon: TrendingUp },
               { id: 'constitution', label: 'Constitution', icon: Shield }
             ].map(tab => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center space-x-2 py-3 px-2 border-b-2 font-semibold text-xs transition-colors ${
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition-colors sm:flex-none ${
                   activeTab === tab.id
-                    ? 'border-blue-600 text-blue-700 bg-blue-50'
-                    : 'border-transparent text-gray-600 hover:text-gray-800 hover:border-gray-400 hover:bg-gray-50'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-gray-600 hover:border-gray-400 hover:text-gray-800'
                 }`}
               >
-                <tab.icon className="h-3.5 w-3.5" />
+                <tab.icon className="h-4 w-4" />
                 <span>{tab.label}</span>
               </button>
             ))}
@@ -605,7 +614,7 @@ export default function ResultsDashboard({
       </div>
 
       {/* Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {activeTab === 'overview' && (
           <div className="space-y-8">
             {/* Metrics Grid */}
