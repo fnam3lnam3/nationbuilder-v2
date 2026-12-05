@@ -238,7 +238,11 @@ export async function analyseWithClaude(
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) throw new AnalysisError('The analysis service is busy. Try again shortly.', 429, 'rate_limited');
     if (err instanceof Anthropic.AuthenticationError) throw new AnalysisError('Analysis service is misconfigured.', 503, 'auth');
-    if (err instanceof Anthropic.APIError) throw new AnalysisError('Analysis service error.', 502, 'upstream');
+    if (err instanceof Anthropic.APIError) {
+      // Log the API's status and error type (never the key) so failures can be diagnosed in Netlify's function logs.
+      console.error('claude api error', err.status, (err.error as { error?: { type?: string; message?: string } } | undefined)?.error?.type, err.message);
+      throw new AnalysisError('Analysis service error.', 502, 'upstream');
+    }
     throw err;
   }
 
