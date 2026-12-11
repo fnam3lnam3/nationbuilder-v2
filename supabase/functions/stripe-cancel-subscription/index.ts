@@ -16,7 +16,7 @@ const stripe = new Stripe(stripeSecret, {
 });
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://nationbuilder.pro',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
 };
@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
     }
 
     // Get user from auth token
-    const authHeader = req.headers.get('Authorization')!;
+    const authHeader = req.headers.get('Authorization') ?? '';
     const token = authHeader.replace('Bearer ', '');
     const {
       data: { user },
