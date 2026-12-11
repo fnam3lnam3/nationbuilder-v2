@@ -259,9 +259,6 @@ export default function PrivacyPolicy({ onBack }: PrivacyPolicyProps) {
                 <p className="text-gray-700 mb-2">
                   <strong>Email:</strong> <a href="mailto:nationbuilderpro@gmail.com" className="text-blue-600 hover:text-blue-700">nationbuilderpro@gmail.com</a>
                 </p>
-                <p className="text-gray-700 mb-2">
-                  <strong>Phone:</strong> <a href="tel:+15712660008" className="text-blue-600 hover:text-blue-700">(571) 266-0008</a>
-                </p>
                 <p className="text-gray-700">
                   <strong>Mailing Address:</strong><br />
                   Nationbuilder Pro c/o J Neelbauer<br />
