@@ -19,7 +19,7 @@ export function useSessionManager(): SessionManager {
     // Get or create session ID
     let storedSessionId = localStorage.getItem('assessment_session_id');
     if (!storedSessionId) {
-      storedSessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+      storedSessionId = `session_${crypto.randomUUID()}`;
       localStorage.setItem('assessment_session_id', storedSessionId);
     }
     setSessionId(storedSessionId);
@@ -66,13 +66,9 @@ export function useSessionManager(): SessionManager {
   const getTemporaryNations = async (): Promise<any[]> => {
     if (!isBackendConfigured || !supabase) return [];
     try {
-      const { data, error } = await supabase
-        .from('saved_nations')
-        .select('*')
-        .eq('session_id', sessionId)
-        .eq('is_temporary', true)
-        .is('deleted_at', null)
-        .gt('expires_at', new Date().toISOString());
+      const { data, error } = await supabase.rpc('get_temporary_nations', {
+        p_session_id: sessionId
+      });
 
       if (error) throw error;
       return data || [];
@@ -85,15 +81,13 @@ export function useSessionManager(): SessionManager {
   const deleteTemporaryNation = async (nationId: string): Promise<boolean> => {
     if (!isBackendConfigured || !supabase) return false;
     try {
-      const { error } = await supabase
-        .from('saved_nations')
-        .update({ deleted_at: new Date().toISOString() })
-        .eq('id', nationId)
-        .eq('session_id', sessionId)
-        .eq('is_temporary', true);
+      const { data, error } = await supabase.rpc('delete_temporary_nation', {
+        p_nation_id: nationId,
+        p_session_id: sessionId
+      });
 
       if (error) throw error;
-      return true;
+      return data === true;
     } catch (error) {
       console.error('Error deleting temporary nation:', error);
       return false;
